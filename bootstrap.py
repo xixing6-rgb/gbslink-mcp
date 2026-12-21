@@ -33,7 +33,7 @@ def generate():
  compiled=False
  if active and all(f.is_file() for f in [compiler,*refs]):
   try:
-   run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSLink.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/Link.cs',BASE/'native/Catalog.cs')
+   run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSLink.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/Link.cs',BASE/'native/Catalog.cs',BASE/'native/SunGrid.cs')
    (dll.parent/'GBSLink.new.dll').replace(dll)
    print('本机插件已编译',dll)
    compiled=True

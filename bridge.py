@@ -53,7 +53,7 @@ def sessions():
 def files(folder):
  out={}
  for p in folder.rglob('*'):
-  if p.suffix.lower() not in {'.pdf','.doc','.docx','.xls','.xlsx','.png','.bmp','.jpg','.csv','.htm','.html','.dwg','.dxf','.txt','.dat','.res'}:continue
+  if p.suffix.lower() not in {'.pdf','.doc','.docx','.xls','.xlsx','.png','.bmp','.jpg','.jpeg','.csv','.htm','.html','.dwg','.dxf','.txt','.dat','.res'}:continue
   if p.is_file() and p.resolve().is_relative_to(folder.resolve()):
    st=p.stat();out[str(p)]=[st.st_size,st.st_mtime_ns]
  return out
@@ -62,8 +62,8 @@ def submit(sid,code,run=False):
  entry=next((s for s in sessions() if s['id']==sid and s['state']=='ready'),None)
  if not entry:raise ValueError('当前没有就绪的已绑定 CAD 会话，不会发送命令')
  m=entry['module']
- if code!='PING' and code not in CAT[m]['actions']:raise ValueError('该模块没有此授权菜单项')
- if not run:return dict(preview=True,session=entry,command=code,label=CAT[m]['actions'].get(code,'连接测试'))
+ if code!='PING' and not (m=='SUN' and code=='GBSSUNCSV') and code not in CAT[m]['actions']:raise ValueError('该模块没有此授权菜单项')
+ if not run:return dict(preview=True,session=entry,command=code,label=CAT[m]['actions'].get(code,'导出日照标注' if code=='GBSSUNCSV' else '连接测试'))
  jid=uuid.uuid4().hex
  req=BUS/(sid+'.req')
  if req.exists():raise ValueError('上一个请求尚未读取')
@@ -79,7 +79,8 @@ def status(jid):
  if (folder/'state.json').exists():
   a=read(folder/'state.json')
   if a['state']=='done':a['result']=read(folder/'result.json')
-  if a['state']=='running' and time.time()-a['epoch']>650:a['state']='timeout_unconfirmed'
+  if a['state'] in ('queued','running') and time.time()-a['epoch']>650:a['state']='timeout_unconfirmed'
+  a['native_verified']=False
   return a
  meta=read(BUS/(jid+'.json'))
  ack=BUS/(jid+'.ack')
@@ -87,7 +88,25 @@ def status(jid):
  if ack.exists():state=ack.read_text(encoding='utf-8-sig').split('\t')[0]
  now=files(Path(meta['dwg']).parent)
  changed=[p for p,v in now.items() if v!=meta['before'].get(p)]
- return dict(job=jid,module=meta['module'],command=meta['code'],state=state,changed_files=changed,note='变更文件待核对。命令结束不代表求解成功。')
+ host=next((s['state'] for s in sessions() if s['id']==meta['id']),'missing')
+ events=[dict(state='queued',time=datetime.datetime.fromtimestamp(meta['submitted'],datetime.timezone.utc).isoformat())]
+ log=BUS/(jid+'.events')
+ for f in (log,ack):
+  if not f.exists():continue
+  for line in f.read_text(encoding='utf-8-sig').splitlines():
+   row=line.split('\t')
+   if len(row)==3 and row[1]==meta['code']:
+    item=dict(state=row[0],time=row[2])
+    if item not in events:events.append(item)
+ age=time.time()-meta['submitted']
+ pending=state in ('queued','dispatched','started')
+ attention=pending and (host in ('stale','missing','offline','paused') or age>45)
+ if pending and age>600:state='timeout_unconfirmed'
+ return dict(job=jid,module=meta['module'],command=meta['code'],state=state,host=host,history=events,
+             elapsed_s=round(age,1),changed_files=changed,native_verified=False,
+             check_operator=attention or state not in ('queued','dispatched','started','pong'),
+             note=('查原图纸、选区、参数框或求解进度。心跳停顿不代表失败，禁止盲目重发。'
+                   if attention else '命令回执与文件变更仅作线索，回传新报告后再复核。'))
 def batch(kind,speed=4.0,model='court.stl',depth=1.5,latitude=36.0):
  if kind not in ['VENT','DALI']:raise ValueError('仅 VENT、DALI 有离线测试算例')
  if not runtime(kind):raise ValueError('未发现本机 '+kind+' 求解器，请检查斯维尔安装和 local.json')
@@ -107,4 +126,3 @@ def batch(kind,speed=4.0,model='court.stl',depth=1.5,latitude=36.0):
  with (folder/'runner.log').open('wb') as log:
   subprocess.Popen([sys.executable,'-X','utf8',str(BASE/'worker.py'),jid],stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=folder,creationflags=subprocess.CREATE_NO_WINDOW)
  return info
-

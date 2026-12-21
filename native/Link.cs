@@ -14,6 +14,11 @@ public class Link : IExtensionApplication {
  static readonly UTF8Encoding Utf=new UTF8Encoding(false);
  static string mod="",sid="",dwg="",task="",cmd="";
  static Document doc;
+ static string prior="";
+ static bool started;
+ static string Prompt(){
+   try{return Convert.ToString(App.GetSystemVariable("LASTPROMPT"))??"";}catch(Ex){return "";}
+ }
  static DateTime next,expires,sent;
  static string At(string name){return Path.Combine(Bus,name);}
  static void Write(string name,string text){
@@ -25,7 +30,10 @@ public class Link : IExtensionApplication {
    Write(sid+".session",mod+"\t"+dwg+"\t"+state+"\t"+task+"\t"+DateTime.UtcNow.ToString("o"));
  }
  static void Mark(string state){
-   if(task!="") Write(task+".ack",state+"\t"+cmd+"\t"+DateTime.UtcNow.ToString("o"));
+   if(task=="")return;
+   string line=state+"\t"+cmd+"\t"+DateTime.UtcNow.ToString("o");
+   File.AppendAllText(At(task+".events"),line+"\n",Utf);
+   Write(task+".ack",line);
  }
  static void Finish(string state){
    Mark(state); task="";cmd="";
@@ -57,7 +65,7 @@ public class Link : IExtensionApplication {
    d.Editor.WriteMessage("\nGBSLink 已连接 "+m+"，限当前副本与预设命令，60 分钟后断开。GBSSTOP 可提前断开。");
  }
  static bool Same(CommandEventArgs e){return task!="" && String.Equals(e.GlobalCommandName.TrimStart('.','_'),cmd,StringComparison.OrdinalIgnoreCase);}
- static void Start(object s,CommandEventArgs e){try{if(Same(e)) Mark("started");}catch(Ex){Disconnect();}}
+ static void Start(object s,CommandEventArgs e){try{if(Same(e)){started=true;Mark("started");}}catch(Ex){Disconnect();}}
  static void End(object s,CommandEventArgs e){try{if(Same(e))Finish("command_ended");}catch(Ex){Disconnect();}}
  static void Cancel(object s,CommandEventArgs e){try{if(Same(e))Finish("cancelled");}catch(Ex){Disconnect();}}
  static void Fail(object s,CommandEventArgs e){try{if(Same(e))Finish("failed");}catch(Ex){Disconnect();}}
@@ -70,6 +78,13 @@ public class Link : IExtensionApplication {
     if(App.DocumentManager.MdiActiveDocument!=doc){Status("paused");return;}
     if(!String.Equals(doc.Name,dwg,StringComparison.OrdinalIgnoreCase)){Disconnect();return;}
     if(task!=""){
+      if(!started && Convert.ToInt32(App.GetSystemVariable("CMDACTIVE"))==0){
+        string p=Prompt();
+        if(p!=prior && p.IndexOf(cmd,StringComparison.OrdinalIgnoreCase)>=0 &&
+          (p.Contains("未知命令")||p.IndexOf("unknown command",StringComparison.OrdinalIgnoreCase)>=0)){
+          Finish("unknown_command");Status("ready");return;
+        }
+      }
       if(now>sent.AddMinutes(10)){Finish("unconfirmed");Disconnect();return;}
       Status("busy");return;
     }
@@ -86,8 +101,8 @@ public class Link : IExtensionApplication {
     task=fields[1];cmd=fields[2];
     if(now-File.GetLastWriteTimeUtc(taken)>TimeSpan.FromSeconds(45)){Finish("expired");return;}
     if(cmd=="PING"){Finish("pong");return;}
-    if(!Regex.IsMatch(cmd,@"\ALJ_[A-Z0-9_]+\z")||!Catalog.Ids[mod].Contains(" "+cmd+" ")){Finish("rejected");return;}
-    sent=now;Mark("dispatched");Status("busy");
+    if(!(mod=="SUN" && cmd=="GBSSUNCSV") && (!Regex.IsMatch(cmd,@"\ALJ_[A-Z0-9_]+\z")||!Catalog.Ids[mod].Contains(" "+cmd+" "))){Finish("rejected");return;}
+    started=false;prior=Prompt();sent=now;Mark("dispatched");Status("busy");
     doc.SendStringToExecute(cmd+"\n",false,false,false);
    }catch(Ex){Disconnect();}
  }

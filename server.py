@@ -1,6 +1,8 @@
 import bridge as b
 from mcp.server.mcpserver import MCPServer
 server=MCPServer('GBSLink',log_level='WARNING')
+import workflow_tools
+workflow_tools.register(server)
 @server.tool()
 def suite_modules()->dict:
  """列出本机斯维尔 2025 的模块。菜单存在不代表原生计算已通过。"""
@@ -39,4 +41,29 @@ def vent_test(speed_m_s:float=4,model:str='court.stl')->dict:
 def radiance_test(depth_m:float=1.5,latitude:float=36)->dict:
  """DALI 附带 Radiance 运行固定小院的夏冬直晒和均匀天空采光示例。非 SUN 或 DALI 原生报告。"""
  return b.batch('DALI',depth=depth_m,latitude=latitude)
+@server.tool()
+def drawing_rules(module:str='',rule_id:int=0,keyword:str='')->dict:
+ """从 36 条展板绘图规则中按模块、编号及关键词查询取数、画法、核对及案例来源。"""
+ from boards import rules
+ return rules(module,rule_id,keyword)
+@server.tool()
+def native_artifacts(job_id:str)->dict:
+ """按 CAD 任务号列出命令结束后待人工核验的候选文件及 SHA-256。"""
+ from boards import artifacts
+ return artifacts(job_id)
+@server.tool()
+def native_board(title:str,rule_id:int,panels:list[dict])->dict:
+ """1–6 张 CAD 候选图片生成本地 HTML。每项含 job、sha256、label、conditions。保留原图与图例。"""
+ from boards import cad_sheet
+ return cad_sheet(title,rule_id,panels)
+@server.tool()
+def sungrid_board(job_id:str,title:str,notes:str,zone:dict|None=None)->dict:
+ """从 project_sungrid 的已完成规则网格绘制对照云图、逐时阴影、曲线和表。可选圆形分区 name、x、y、r，单位米。"""
+ from boards import solar_sheet
+ return solar_sheet(job_id,title,notes,zone)
+@server.tool()
+def sun_native_board(job_id:str,sha256:str,title:str,conditions:str,grid_mm:int=1000)->dict:
+ """SUN 区域分析工作图按 GBSSUNCSV 导出的原始标注分档绘图。必须填写实际工况、布局网格和文件摘要。"""
+ from boards import sun_labels
+ return sun_labels(job_id,sha256,title,conditions,grid_mm)
 if __name__=='__main__':server.run(transport='stdio')

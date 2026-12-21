@@ -34,8 +34,9 @@ with tempfile.TemporaryDirectory(dir=base/'tests') as t:
     tick('idle')
     record=b.status(jid)
     assert record['state']==('pong' if cmd=='PING' else 'command_ended'),record
+    if cmd!='PING':assert [r['state'] for r in record['history']]==['queued','dispatched','started','command_ended']
     if cmd!='PING':reports.append(cmd)
-   for test,expected in [('cancel','cancelled'),('fail','failed')]:
+   for test,expected in [('cancel','cancelled'),('fail','failed'),('unknown','unknown_command')]:
     jid=b.submit(sid,next(iter(actions)),True)['job']
     tick(test)
     tick('idle')
@@ -53,5 +54,3 @@ with tempfile.TemporaryDirectory(dir=base/'tests') as t:
   (base/'tests/verified_contract.json').write_text(json.dumps({'mode':'MOCK CAD - no native command executed','routes':results,'events':['pong','command_ended','cancelled','failed','rejected']},indent=2))
  finally:
   proc.stdin.close();proc.wait(timeout=10)
-
-

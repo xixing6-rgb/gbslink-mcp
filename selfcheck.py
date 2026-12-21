@@ -5,6 +5,9 @@ from mcp.client.stdio import stdio_client, StdioServerParameters
 from mcp.client.session import ClientSession
 ROOT=Path(__file__).resolve().parent
 expected={'suite_modules','module_info','sample_copies','cad_sessions','cad_action','cad_host_identity','job_status','vent_test','radiance_test'}
+expected.update({'workflow_status','workflow_render','workflow_stop','native_run','native_collect','handoff_create','handoff_status',
+                 'handoff_return','native_profile','model_audit','project_sungrid','study_run','report_table',
+                 'drawing_rules','native_artifacts','native_board','sungrid_board','sun_labels','sun_native_board'})
 async def check():
  cfg=tomllib.loads((ROOT/'codex.generated.toml').read_text(encoding='utf8'))['mcp_servers']['gbs_link']
  cfg2=json.loads((ROOT/'mcp.generated.json').read_text(encoding='utf8'))['mcpServers']['gbs_link']
@@ -25,6 +28,9 @@ async def check():
    for m in mods:
     info=await call('module_info',module=m)
     assert len(info['actions'])==mods[m]['actions']
+    profile=await call('native_profile',module=m)
+    assert profile['required'] and profile['module']==m
+   assert (await call('drawing_rules'))['count']==36
    ids=await call('cad_host_identity')
    sessions=await call('cad_sessions')
    print('MCP 握手成功，工具',len(names),'个。已安装模块',len(active),'个。')
