@@ -1,0 +1,17 @@
+from bridge import *
+jid=valid(sys.argv[1])
+folder=JOBS/jid
+info=read(folder/'state.json')
+try:
+ info['state']='running'
+ save(folder/'state.json',info)
+ task={'DALI':'light_job.py','VENT':'wind_job.py'}[info['module']]
+ with (folder/'solver.log').open('wb') as log:
+  subprocess.run([sys.executable,'-X','utf8',str(BASE/task)],check=True,timeout=600,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=folder,creationflags=subprocess.CREATE_NO_WINDOW)
+ result=read(folder/'result.json')
+ info['state']='done'
+except Exception as ex:
+ info.update(state='error',error=str(ex),log=str(folder/'solver.log'))
+ traceback.print_exc()
+info['seconds']=round(time.time()-info['epoch'],2)
+save(folder/'state.json',info)

@@ -1,0 +1,51 @@
+"""Check the user's actual generated configuration via an independent stdio client."""
+import asyncio,json,os,sys,tomllib,time
+from pathlib import Path
+from mcp.client.stdio import stdio_client, StdioServerParameters
+from mcp.client.session import ClientSession
+ROOT=Path(__file__).resolve().parent
+expected={'suite_modules','module_info','sample_copies','cad_sessions','cad_action','cad_host_identity','job_status','vent_test','radiance_test'}
+async def check():
+ cfg=tomllib.loads((ROOT/'codex.generated.toml').read_text(encoding='utf8'))['mcp_servers']['gbs_link']
+ cfg2=json.loads((ROOT/'mcp.generated.json').read_text(encoding='utf8'))['mcpServers']['gbs_link']
+ assert Path(cfg2['command'])==Path(cfg['command']) and cfg['args']==cfg2['args'] and cfg['env']==cfg2['env']
+ params=StdioServerParameters(command=cfg['command'],args=cfg['args'],env=cfg['env'])
+ async with stdio_client(params) as (r,w):
+  async with ClientSession(r,w) as s:
+   await s.initialize()
+   names={x.name for x in (await s.list_tools()).tools}
+   assert expected<=names,names
+   async def call(name,**kw):
+    result=await s.call_tool(name,kw)
+    if result.is_error:raise RuntimeError(result.content)
+    return result.structured_content or json.loads(result.content[0].text)
+   mods=await call('suite_modules')
+   assert len(mods)==13
+   active=[m for m,v in mods.items() if v['installed']]
+   for m in mods:
+    info=await call('module_info',module=m)
+    assert len(info['actions'])==mods[m]['actions']
+   ids=await call('cad_host_identity')
+   sessions=await call('cad_sessions')
+   print('MCP 握手成功，工具',len(names),'个。已安装模块',len(active),'个。')
+   print('独立中望进程',ids['unpackaged_pids'],'，已绑定就绪会话',sum(i['state']=='ready' for i in sessions['sessions']))
+   print('已找到模块快捷方式',len(ids['installed_shortcuts']),'个。')
+   report=dict(tools=sorted(names),modules=mods,detected_shortcuts=list(ids['installed_shortcuts']),native_verified=False)
+   if '--demo' in sys.argv:
+    trials=[]
+    for m,tool in [('VENT','vent_test'),('DALI','radiance_test')]:
+     if not mods[m]['solver_present']:print(m,'跳过，未发现求解器');continue
+     task=await call(tool)
+     trials.append(task['job'])
+    if not trials:raise RuntimeError('未发现可测试的本地求解器。')
+    for _ in range(345):
+     states=[await call('job_status',job_id=j) for j in trials]
+     if all(x['state'] in ['done','error','timeout_unconfirmed'] for x in states):break
+     await asyncio.sleep(2)
+    report['demo']=states
+    for x in states:print(x['module'],x['state'],x['folder'])
+   filename='demo.local.json' if '--demo' in sys.argv else 'check.local.json'
+   (ROOT/filename).write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
+   if 'demo' in report and any(x['state']!='done' for x in states): raise RuntimeError('算例未全部成功。查看对应任务的 solver.log。')
+   print('检查记录',filename,'。未向 CAD 发送业务命令。')
+if __name__=='__main__':asyncio.run(check())

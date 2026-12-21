@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+local.json
+codex.generated.toml
+mcp.generated.json
+check.local.json
+demo.local.json
+install-status.json
+cases/
+jobs/
+exchange/
+*.dll
+*.pdb
