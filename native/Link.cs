@@ -30,7 +30,10 @@ public class Link : IExtensionApplication {
    Write(sid+".session",mod+"\t"+dwg+"\t"+state+"\t"+task+"\t"+DateTime.UtcNow.ToString("o"));
  }
  static void Mark(string state){
-   if(task!="") Write(task+".ack",state+"\t"+cmd+"\t"+DateTime.UtcNow.ToString("o"));
+   if(task=="")return;
+   string line=state+"\t"+cmd+"\t"+DateTime.UtcNow.ToString("o");
+   File.AppendAllText(At(task+".events"),line+"\n",Utf);
+   Write(task+".ack",line);
  }
  static void Finish(string state){
    Mark(state); task="";cmd="";
@@ -98,7 +101,7 @@ public class Link : IExtensionApplication {
     task=fields[1];cmd=fields[2];
     if(now-File.GetLastWriteTimeUtc(taken)>TimeSpan.FromSeconds(45)){Finish("expired");return;}
     if(cmd=="PING"){Finish("pong");return;}
-    if(!Regex.IsMatch(cmd,@"\ALJ_[A-Z0-9_]+\z")||!Catalog.Ids[mod].Contains(" "+cmd+" ")){Finish("rejected");return;}
+    if(!(mod=="SUN" && cmd=="GBSSUNCSV") && (!Regex.IsMatch(cmd,@"\ALJ_[A-Z0-9_]+\z")||!Catalog.Ids[mod].Contains(" "+cmd+" "))){Finish("rejected");return;}
     started=false;prior=Prompt();sent=now;Mark("dispatched");Status("busy");
     doc.SendStringToExecute(cmd+"\n",false,false,false);
    }catch(Ex){Disconnect();}

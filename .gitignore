@@ -12,6 +12,11 @@ jobs/
 exchange/
 *.dll
 *.pdb
+
 native/Catalog.cs
 tests/verified_contract.json
-models/*.json
+models/*
+!models/court.stl
+handoffs/
+exports/
+studies/

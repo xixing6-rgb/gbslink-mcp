@@ -1,6 +1,8 @@
 import bridge as b
 from mcp.server.mcpserver import MCPServer
 server=MCPServer('GBSLink',log_level='WARNING')
+import workflow_tools
+workflow_tools.register(server)
 @server.tool()
 def suite_modules()->dict:
  """列出本机斯维尔 2025 的模块。菜单存在不代表原生计算已通过。"""
@@ -39,11 +41,6 @@ def vent_test(speed_m_s:float=4,model:str='court.stl')->dict:
 def radiance_test(depth_m:float=1.5,latitude:float=36)->dict:
  """DALI 附带 Radiance 运行固定小院的夏冬直晒和均匀天空采光示例。非 SUN 或 DALI 原生报告。"""
  return b.batch('DALI',depth=depth_m,latitude=latitude)
-@server.tool()
-def project_sungrid(model:str,latitude:float=36,execute:bool=False)->dict:
- """DALI 随附 Radiance 独立计算。models 内 JSON 三角面 base、canopy 和 points，单位米，+Y 北。默认仅预览，非 SUN 报告。"""
- from sungrid import submit
- return submit(model,latitude,execute)
 @server.tool()
 def drawing_rules(module:str='',rule_id:int=0,keyword:str='')->dict:
  """从 36 条展板绘图规则中按模块、编号及关键词查询取数、画法、核对及案例来源。"""

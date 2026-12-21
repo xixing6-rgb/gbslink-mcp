@@ -29,7 +29,8 @@ def artifacts(job_id):
     root=b.CASES/m
     dwg=Path(meta['dwg']).resolve()
     if (root.resolve()!=root or not dwg.is_relative_to(root) or dwg.suffix.lower()!='.dwg'
-        or not dwg.is_file() or meta['code'] not in b.CAT[m]['actions']):
+        or not dwg.is_file() or (meta['code'] not in b.CAT[m]['actions'] and
+                                 (m,meta['code'])!=('SUN','GBSSUNCSV'))):
         raise ValueError('需要已绑定的业务命令及有效 DWG 副本')
     status=b.status(jid)
     candidates=[]
@@ -205,7 +206,7 @@ def sun_labels(job_id,sha256,title,conditions,grid_mm=1000):
     from collections import Counter,defaultdict
     if len(title)>20 or len(conditions)>75:raise ValueError("请将标题和工况分别控制在 20 和 75 字内")
     proof=artifacts(job_id)
-    if proof['module']!='SUN' or proof['command']!='LJ_RZ_QYFX':
+    if proof['module']!='SUN' or proof['command'] not in ('LJ_RZ_QYFX','GBSSUNCSV'):
         raise ValueError('需要 SUN 区域分析任务')
     meta=b.read(b.BUS/(job_id+'.json'))
     dwg=Path(meta['dwg']).resolve()
