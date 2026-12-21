@@ -4,7 +4,7 @@ from pathlib import Path
 from mcp.client.stdio import stdio_client, StdioServerParameters
 from mcp.client.session import ClientSession
 ROOT=Path(__file__).resolve().parent
-expected={'suite_modules','module_info','sample_copies','cad_sessions','cad_action','cad_host_identity','job_status','vent_test','radiance_test'}
+expected={'vent_site','vent_board','sun_native_board','drawing_rules','native_artifacts','project_sungrid','native_board','sungrid_board','suite_modules','module_info','sample_copies','cad_sessions','cad_action','cad_host_identity','job_status','vent_test','radiance_test'}
 async def check():
  cfg=tomllib.loads((ROOT/'codex.generated.toml').read_text(encoding='utf8'))['mcp_servers']['gbs_link']
  cfg2=json.loads((ROOT/'mcp.generated.json').read_text(encoding='utf8'))['mcpServers']['gbs_link']
@@ -19,6 +19,7 @@ async def check():
     result=await s.call_tool(name,kw)
     if result.is_error:raise RuntimeError(result.content)
     return result.structured_content or json.loads(result.content[0].text)
+   assert (await call('drawing_rules'))['count']==36
    mods=await call('suite_modules')
    assert len(mods)==13
    active=[m for m,v in mods.items() if v['installed']]

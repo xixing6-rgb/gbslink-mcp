@@ -17,6 +17,8 @@ namespace ZwSoft.ZwCAD.ApplicationServices {
    public event EventHandler<CommandEventArgs> CommandWillStart,CommandEnded,CommandCancelled,CommandFailed;
    public void SendStringToExecute(string name,bool a,bool b,bool c){
     var arg=new CommandEventArgs{GlobalCommandName=name.Trim()};
+    if(Environment.GetEnvironmentVariable("TEST_RESULT")=="unknown"){Application.Prompt="Unknown command "+name;return;}
+    Application.Prompt="";
     CommandWillStart(this,arg);
     string mode=Environment.GetEnvironmentVariable("TEST_RESULT");
     if(mode=="cancel") CommandCancelled(this,arg);
@@ -27,7 +29,8 @@ namespace ZwSoft.ZwCAD.ApplicationServices {
  public class Docs {public Document MdiActiveDocument;}
  public static class Application {
   public static Docs DocumentManager=new Docs();
-  public static int GetSystemVariable(string name){return 0;}
+  public static string Prompt="";
+  public static object GetSystemVariable(string name){if(name=="LASTPROMPT")return Prompt;return 0;}
   public static event EventHandler Idle;
   public static void Tick(){Idle(null,EventArgs.Empty);}
  }

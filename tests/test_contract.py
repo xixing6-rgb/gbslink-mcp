@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory(dir=base/'tests') as t:
     record=b.status(jid)
     assert record['state']==('pong' if cmd=='PING' else 'command_ended'),record
     if cmd!='PING':reports.append(cmd)
-   for test,expected in [('cancel','cancelled'),('fail','failed')]:
+   for test,expected in [('cancel','cancelled'),('fail','failed'),('unknown','unknown_command')]:
     jid=b.submit(sid,next(iter(actions)),True)['job']
     tick(test)
     tick('idle')
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(dir=base/'tests') as t:
    results[m]=reports
   assert sum(map(len,results.values()))==sum(len(v['actions']) for v in active.values())
   print('Mock host only:',len(results),'modules',sum(map(len,results.values())),'menu routes checked')
-  (base/'tests/verified_contract.json').write_text(json.dumps({'mode':'MOCK CAD - no native command executed','routes':results,'events':['pong','command_ended','cancelled','failed','rejected']},indent=2))
+  (base/'tests/verified_contract.json').write_text(json.dumps({'mode':'MOCK CAD - no native command executed','routes':results,'events':['pong','command_ended','cancelled','failed','unknown_command','rejected']},indent=2))
  finally:
   proc.stdin.close();proc.wait(timeout=10)
 

@@ -5,7 +5,7 @@ info=read(folder/'state.json')
 try:
  info['state']='running'
  save(folder/'state.json',info)
- task={'DALI':'light_job.py','VENT':'wind_job.py'}[info['module']]
+ task={'DALI':'light_job.py','VENT':'wind_job.py','SUNGRID':'sungrid.py'}[read(folder/'params.json')['kind']]
  with (folder/'solver.log').open('wb') as log:
   subprocess.run([sys.executable,'-X','utf8',str(BASE/task)],check=True,timeout=600,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=folder,creationflags=subprocess.CREATE_NO_WINDOW)
  result=read(folder/'result.json')

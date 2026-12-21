@@ -53,7 +53,7 @@ def sessions():
 def files(folder):
  out={}
  for p in folder.rglob('*'):
-  if p.suffix.lower() not in {'.pdf','.doc','.docx','.xls','.xlsx','.png','.bmp','.jpg','.csv','.htm','.html','.dwg','.dxf','.txt','.dat','.res'}:continue
+  if p.suffix.lower() not in {'.pdf','.doc','.docx','.xls','.xlsx','.png','.bmp','.jpg','.jpeg','.csv','.htm','.html','.dwg','.dxf','.txt','.dat','.res'}:continue
   if p.is_file() and p.resolve().is_relative_to(folder.resolve()):
    st=p.stat();out[str(p)]=[st.st_size,st.st_mtime_ns]
  return out
@@ -80,6 +80,7 @@ def status(jid):
   a=read(folder/'state.json')
   if a['state']=='done':a['result']=read(folder/'result.json')
   if a['state']=='running' and time.time()-a['epoch']>650:a['state']='timeout_unconfirmed'
+  if a['state']=='queued' and time.time()-a['epoch']>60:a['state']='worker_unconfirmed'
   return a
  meta=read(BUS/(jid+'.json'))
  ack=BUS/(jid+'.ack')
@@ -87,8 +88,9 @@ def status(jid):
  if ack.exists():state=ack.read_text(encoding='utf-8-sig').split('\t')[0]
  now=files(Path(meta['dwg']).parent)
  changed=[p for p,v in now.items() if v!=meta['before'].get(p)]
- return dict(job=jid,module=meta['module'],command=meta['code'],state=state,changed_files=changed,note='变更文件待核对。命令结束不代表求解成功。')
-def batch(kind,speed=4.0,model='court.stl',depth=1.5,latitude=36.0):
+ return dict(job=jid,module=meta['module'],command=meta['code'],state=state,changed_files=changed,note='中望未识别菜单命令，请检查对应模块及依赖是否加载。' if state=='unknown_command' else '变更文件待核对。命令结束不代表求解成功。')
+def batch(kind,speed=4.0,model='court.stl',depth=1.5,latitude=36.0,site=False,wind_from='W'):
+ if wind_from not in ('W','E') or (not site and wind_from!='W'):raise ValueError('场地模式支持 W 或 E，小院只支持 W')
  if kind not in ['VENT','DALI']:raise ValueError('仅 VENT、DALI 有离线测试算例')
  if not runtime(kind):raise ValueError('未发现本机 '+kind+' 求解器，请检查斯维尔安装和 local.json')
  needed=['numpy']+(['scipy','trimesh'] if kind=='VENT' else [])
@@ -101,10 +103,9 @@ def batch(kind,speed=4.0,model='court.stl',depth=1.5,latitude=36.0):
  folder=JOBS/jid
  folder.mkdir()
  if kind=='VENT':shutil.copy2(p,folder/'building.stl')
- save(folder/'params.json',dict(kind=kind,speed=speed,model=model,depth=depth,latitude=latitude))
+ save(folder/'params.json',dict(kind=kind,site=site,wind_from=wind_from,speed=speed,model=model,depth=depth,latitude=latitude))
  info=dict(job=jid,state='queued',module=kind,folder=str(folder),epoch=time.time(),mode='offline_solver')
  save(folder/'state.json',info)
  with (folder/'runner.log').open('wb') as log:
   subprocess.Popen([sys.executable,'-X','utf8',str(BASE/'worker.py'),jid],stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=folder,creationflags=subprocess.CREATE_NO_WINDOW)
  return info
-
