@@ -4,7 +4,7 @@ from pathlib import Path
 from mcp.client.stdio import stdio_client, StdioServerParameters
 from mcp.client.session import ClientSession
 ROOT=Path(__file__).resolve().parent
-expected={'vent_board','vent_site','suite_modules','module_info','sample_copies','cad_sessions','cad_action','cad_host_identity','job_status','vent_test','radiance_test'}
+expected={'native_parameters','native_wind_status','native_wind_recover','native_prepare','vent_board','vent_site','suite_modules','module_info','sample_copies','cad_sessions','cad_action','cad_host_identity','job_status','vent_test','radiance_test'}
 expected.update({'workflow_status','workflow_render','workflow_stop','native_run','native_collect','handoff_create','handoff_status',
                  'handoff_return','native_profile','model_audit','project_sungrid','study_run','report_table',
                  'drawing_rules','native_artifacts','native_board','sungrid_board','sun_labels','sun_native_board'})

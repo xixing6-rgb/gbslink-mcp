@@ -103,3 +103,28 @@ def register(server):
         dest.mkdir()
         return dict(outputs=render(dest,jobs),native_verified=False,
                     warnings=[w for jid in jobs for w in b.status(jid)['result'].get('warnings',[])])
+
+    @server.tool()
+    def native_parameters(drawing:str,values:dict[str,str],dialog:str='日照标准',
+                          mode:str='preview',expected:dict[str,str]|None=None,region_mm:list[int]|None=None)->dict:
+        """经原生参数框读写当前 cases 副本。preview 预览，read 读后取消，test 填写读回后取消，apply 确认后重开核对。roundtrip 提交后复核并恢复。SUN 可选 region_mm 矩形，按全部遮挡物在工作副本生成新标注。VENT 参数设置用 submit 启动本地风场计算。三种正式写入须给现值 expected，可能影响共享标准。登录由使用者完成。"""
+        import native_params
+        return native_params.operate(dialog,drawing,values,mode,expected,region_mm)
+
+    @server.tool()
+    def native_wind_status(run:str)->dict:
+        """核验本次 VENT 提交后新算例的输入文件和正迭代步的 U/p 场，不以队列提示判断成功。"""
+        import vent_native
+        return vent_native.status(run)
+
+    @server.tool()
+    def native_wind_recover(run:str,case:str,execute:bool=False)->dict:
+        """仅当本机 VENT 队列已结束且无网格，按原始快照在独立目录重算一项。使用随附求解器，限可信的本地测试图。再次调用查询状态。"""
+        import vent_native
+        return vent_native.recover(run,case,execute)
+
+    @server.tool()
+    def native_prepare(module:str,drawing:str,execute:bool=False)->dict:
+        """启动已安装的 SUN/DALI/VENT，登录后再次调用。仅自动打开空白新会话内的测试副本，按需加载本地参数插件。"""
+        import native_params
+        return native_params.prepare(module,drawing,execute)

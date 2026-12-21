@@ -1,14 +1,49 @@
-# GBSLink 0.4.0
+# GBSLink 0.5.0
 
 面向 Windows x64 的非官方本地 MCP 原型，目标环境为斯维尔绿建系列 2025 随附的 ZWCAD OEM 2021。首次安装见《先读我.txt》。其他中望版本、AutoCAD 版、其他年份的斯维尔及其他操作系统均未验证。
 
-[更新日志](CHANGELOG.md) · [工具清单](#30-个工具) · [竞赛图表](#竞赛图表)
+[更新日志](CHANGELOG.md) · [工具清单](#34-个工具) · [竞赛图表](#竞赛图表)
 
 ## 先让 MCP 执行
 
 登录由使用者在斯维尔窗口完成。请勿把账号、口令、令牌写进 MCP 参数、配置或聊天。日常使用优先调用下面的工作流。安装完成后，准备图纸、连接、派发、状态查询、收集和出图都可由客户端调用。当前版本未实现通用原生模态框输入，不能保证所有模块登录后无人值守。
 
-### 原生工作流
+## 原生参数窗口
+
+目前适配简体中文 2025 OEM 的四个窗口。使用 Windows 上对应进程的 CAD 接口和指定控件，不移动鼠标，不使用剪贴板。窗口仍会弹出，可能短暂抢焦点。请只使用可信的工作副本。遇到登录或安全确认，保留原设置，按软件提示操作。不要把账号或口令交给工具。
+
+1. 每个算例单放在 `cases/模块/` 下的子目录。调用 `native_prepare` 传 module、drawing 和 execute=true。若返回 waiting_login，在软件中登录后再次调用。它尝试打开空白实例里的副本，已有工程与目标不一致时停止。按需加载本版 GBSParameters.dll 及已安装的业务组件。升级请重新运行 01-setup.cmd。
+2. 调用 `native_parameters`，drawing 为模块目录内的相对路径。先用 mode=read 和 values={} 取得 before。mode=test 写值、读回、取消、重开核对。mode=preview 只校验参数和路径。没有授权全局改动时，优先 test。
+3. 正式写入时，expected 必须含每个改动字段的现值。字符串格式应与回读一致。apply 确认后重开核对。roundtrip 先记录原值，确认并复核新值后再恢复和核对。恢复仅覆盖所改字段，发现并发修改会保留现场。配置可能跨图共享，回读一致不保证二进制文件逐字节不变，也不保证进程中断后自动恢复。
+4. 这些操作独立于 `native_run` 的计划参数。不要同时向同一个 CAD 下发两条命令。记录在 `studies/<run>/parameters.json`，含本地路径和业务字段，请勿公开。失败先读记录和软件提示，特别是确认后未收到回执时，切勿直接重发。
+
+| 模块与 dialog | 可写字段 | 限制 |
+| --- | --- | --- |
+| SUN 日照标准 | start、end、step_minutes、required_minutes、warning_minutes | 时刻使用 HH:MM。标准名和节气只读。roundtrip 可额外传 region_mm，按全部遮挡物在毫米工作图中计算并追加标注，不自动保存 DWG |
+| DALI 采光设置 | grid_mm、offset_mm、ceiling、floor、wall、balcony、outside | 后五项为 0 至 1 反射比。城市、标准、光气候区和精度只读。未接管采光计算和报告窗口 |
+| VENT 工程设置 | project、number | 城市只读，实机验证到试填取消 |
+| VENT 参数设置 | arc_m、max_m、min_m、surface_m、far_m、near_m、offset_m、height_m、roughness_exponent、iterations | 室外风场默认总图框分支。改网格或步数自动切换自定义。正式提交用 submit，可能触发多季求解。风向和风速沿用软件工况，从新算例读回。不能自动选取已有风场边界 |
+
+日照试算示例仅适用于已核对的坐标、标准和现值。region_mm 按 xmin、ymin、xmax、ymax 填写，试算每边限 150 米。
+
+```json
+{"dialog":"日照标准","drawing":"Trial/site.dwg","mode":"roundtrip","values":{"start":"09:00","end":"15:00","step_minutes":"5"},"expected":{"start":"08:00","end":"16:00","step_minutes":"1"},"region_mm":[-59000,-56000,-46000,-44000]}
+```
+
+### 通风队列核验与复跑
+
+`submit` 将在原生窗口确认并启动计算。先核实使用本机求解和本地可信样图。建议先试填，提交参数示例如下。
+
+```json
+{"dialog":"参数设置","drawing":"Trial/outdoor.dwg","mode":"submit","values":{"max_m":"14","min_m":"3.5","iterations":"100","roughness_exponent":"0.22"},"expected":{"max_m":"16","min_m":"4","iterations":"200","roughness_exponent":"0.28"}}
+```
+
+- inputs_verified 表示新建的本地算例参数已核对。对比返回的 cases 与预期季节。用 `native_wind_status(run)` 查队列、网格和非零迭代步的 U、p 文件。队列提示完成且网格数为零，应视为没有可用结果。关闭队列弹窗不会补算。
+- 仅当本机队列已结束、明确为零网格且没有网格文件时，使用 `native_wind_recover(run, case)` 预览，设置 execute=true 后执行。case 取上一步返回的单个算例编号。客户端保持连接，每隔 10 秒用原编号查询。重复查询不重复计算。若进程中断会返回 interrupted，保留算例以供检查。
+- 复跑仅覆盖本版实测的单进程稳态风场。工具校验输入摘要，将原生输入复制到独立目录，临时集中使用本机安装的求解器及其运行库，依次执行特征提取、划分网格、网格改善、求解。不会执行算例附带的批处理，不修改软件安装目录。不要分发厂商二进制或工作目录。
+- fields_read 只说明正迭代步速度场和压力场已读回且数量一致、数值有限。另核对残差、收敛、风向、指北针、网格敏感性与实际工况。复跑不回填厂商队列，不生成斯维尔原生报告。
+
+## 原生工作流
 
 1. 用 `suite_modules` 确认安装，`native_profile` 查参数名、该版本可选命令、结果类型。每个算例使用独立文件夹，避免不同任务的导出混淆。drawing 可直接填 `module_info` 列出的示例名，执行时自动复制。自有图纸用 cases/模块/ 下的副本及配套文件。
 2. 先预览 `native_run`，核对后传 execute=true。launch=true 才允许尝试启动厂商程序。客户端保持连接并轮询 `workflow_status(run)`。登录请在软件内完成。后台最多等 5 分钟，尝试匹配 OEM 路径、模块进程、COM 窗口和副本，仅在空白未编辑窗口尝试打开副本。若已绑定正确副本，直接用现有会话。连接器不会关闭已有工程、自动接受安全提示或改启动脚本。
@@ -48,7 +83,7 @@
 | --- | --- |
 | 安装检测 | 扫描 13 个模块，按本机实际菜单生成插件白名单，最多 69 条业务命令 |
 | 图纸 | 可在本地复制软件自带的样例。插件只接受对应模块案例目录里的 DWG |
-| 真实通信 | SUN 区域日照在测试副本完成命令、DWG 结果回读和分档绘图。原生参数与对象选取仍需确认。VENT 测试副本有过握手记录 |
+| 真实通信 | SUN 区域日照在测试副本完成命令、DWG 结果回读和分档绘图。SUN、DALI 已核对写入和恢复，VENT 已核对室外风场参数文件和独立复跑场文件 |
 | 独立算例 | VENT 所附 OpenFOAM 和 DALI 所附 Radiance 的几何对照测试，均不读取 DWG |
 | 未验收 | 13 个模块从原生参数填写到报告回读的无人值守流程。登录由使用者在软件中完成 |
 
@@ -67,13 +102,17 @@
 - 在 ZWCAD 命令行输入 `NETLOAD`，选择本项目下的 `native/GBSLink.dll`。加载成功后输入对应绑定命令，例如 `GBSSUN`、`GBSDALI` 或 `GBSVENT`。首次加载只需要在当前 ZWCAD 会话完成一次，换模块或重启后可能需要重新加载。
 - 加载完成后调用 `cad_sessions`。只有出现对应模块、正确 DWG 路径和 `ready` 状态，才能使用 `cad_action`。
 - 有些电脑操作层会把真实的 ZWCAD 窗口错误标成 `OpenAI.Codex...`。这属于自动化层的窗口身份映射问题，不是斯维尔账号问题，也不是 NETLOAD 错误。此时不要把窗口标题当成 ZWCAD 是否启动的依据，优先检查任务管理器中的 `zwcad.exe`、`cad_sessions` 和 ZWCAD 命令行。
-- 如果电脑操作层拒绝操作该窗口，先使用已有的独立 ZWCAD 窗口完成一次 `NETLOAD` 与绑定。后续 MCP 只通过插件会话通信，不依赖鼠标点击窗口。
+- 如果电脑操作层拒绝操作该窗口，先使用已有的独立 ZWCAD 窗口完成一次 `NETLOAD` 与绑定。常规命令经插件通信。参数工具另用 CAD COM、进程和控件校验，不依赖鼠标点击。
 - 如果 `NETLOAD` 弹出文件选择框并一直等待，先按 `Esc` 取消当前命令，确认没有另一个模态窗口遮挡，再重新执行。不要关闭或放宽系统安全设置来绕过加载限制。
 
-## 30 个工具
+## 34 个工具
 
 | 工具 | 用法 |
 | --- | --- |
+| native_prepare | 准备 SUN、DALI 或 VENT 参数窗口的工作副本及模块 |
+| native_parameters | 读取、试填、提交或恢复适配的原生参数 |
+| native_wind_status | 按任务核对 VENT 本地输入、网格与 U、p |
+| native_wind_recover | 队列零网格时在副本上复跑一个原生风场算例 |
 | suite_modules | 查看安装、样例、已识别菜单数及求解器检测结果 |
 | module_info | 输入模块代码，取得本机命令、样例和绑定指令 |
 | sample_copies | 复制该模块示例到 cases，跳过已有文件 |
