@@ -13,6 +13,7 @@ from pathlib import Path
 import bridge as b
 import handoff as h
 import vent_native
+from suite_profiles import SETTINGS, TITLES, PROFILES
 from cad_connect import hosts
 
 SUN = "日照标准"
@@ -110,7 +111,10 @@ def validated(name, updates, previous=None):
                 raise ValueError("请输入正的小数或整数")
             if not (0 < float(v) <= (1 if k == "roughness_exponent" else 200)):
                 raise ValueError("超出试算范围 " + k)
-        elif name == VENT and k in ("project", "number"):
+        elif name in TITLES and k in ('wall_absorptance','roof_absorptance') and k in FIELDS[name]:
+            if not re.fullmatch(r'0(?:\.[0-9]{1,3})?|1(?:\.0{1,3})?',v):
+                raise ValueError('吸收系数需要在 0 到 1 之间')
+        elif (name == VENT or name in TITLES) and k in ('project','number','owner','designer') and k in FIELDS[name]:
             if not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9 ._()（）-]{0,48}", v) or v != v.strip():
                 raise ValueError("工程名或设计编号格式错误")
         elif k in LIMITS[name]:
@@ -137,7 +141,7 @@ def api(hwnd, msg, wp=0, lp=0):
     f.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ct.POINTER(ct.c_size_t)]
     f.restype = ct.c_ssize_t
     out = ct.c_size_t()
-    if not f(hwnd, msg, wp, lp, 0x22, 1200, ct.byref(out)):
+    if not f(hwnd, msg, wp, lp, 0x20, 5500, ct.byref(out)):
         raise RuntimeError("参数窗口未响应或已经关闭，请检查本机状态")
     return out.value
 
@@ -163,7 +167,7 @@ def dialog_handle(name, drawing):
     def inspect(hwnd, _):
         if proc.GetWindowThreadProcessId(hwnd)[1] != pid or not g.IsWindowVisible(hwnd):
             return
-        if g.GetClassName(hwnd) != "#32770" or g.GetWindowText(hwnd) != name:
+        if g.GetClassName(hwnd) != "#32770" or g.GetWindowText(hwnd) != TITLES.get(name,name):
             return
         root = g.GetAncestor(hwnd, 3)
         if not root or root == hwnd or proc.GetWindowThreadProcessId(root)[1] != pid:
@@ -188,7 +192,16 @@ def match(name, drawing):
     dialog, pid = dialog_handle(name, drawing)
 
     def item(ident):
-        child = g.GetDlgItem(dialog, ident)
+        if name in TITLES:
+            found=[]
+            def scan(c,_):
+                if g.IsWindowVisible(c) and g.GetDlgCtrlID(c)==ident and g.GetClassName(g.GetParent(c))=='#32770':
+                    found.append(c)
+            g.EnumChildWindows(dialog,scan,None)
+            if len(found)!=1:raise ValueError('参数控件不唯一 '+str(ident))
+            child=found[0]
+        else:
+            child = g.GetDlgItem(dialog, ident)
         if not child or not g.IsWindowVisible(child) or proc.GetWindowThreadProcessId(child)[1] != pid:
             raise ValueError("参数控件不存在或不可见")
         return child
@@ -307,11 +320,11 @@ def document(module, path, allow_blank=False):
             moniker = Path(entry.GetDisplayName(ctx, None))
             if moniker == path:
                 names.append(entry)
-            elif allow_blank and moniker == b.SUITE / (module + "2025") / "Drawing1.dwg":
+            elif moniker == b.SUITE / (module + "2025") / "Drawing1.dwg":
                 blank.append(entry)
         except pythoncom.com_error:
             continue
-    if not names and allow_blank:
+    if not names:
         names = blank
     if len(names) > 1:
         raise ValueError("工作副本绑定不唯一")
@@ -328,7 +341,7 @@ def document(module, path, allow_blank=False):
         and not doc.FullName
         and doc.Name == "Drawing1.dwg"
         and app.Documents.Count == 1
-        and not doc.GetVariable("DBMOD")
+        and (module in SETTINGS or not doc.GetVariable("DBMOD"))
         and not doc.GetVariable("CMDACTIVE")
     ):
         app.Documents.Open(str(path))
@@ -341,13 +354,22 @@ def document(module, path, allow_blank=False):
 COMMANDS = {SUN: "LJ_RZ_RZBZ", VENT: "LJ_V_GCSZ", WIND: "LJ_V_SWFC", DALI: "LJ_CG_CGSZ"}
 
 
+for mod,(fields,captions) in PROFILES.items():
+    alias=mod+'/工程设置'
+    MODULES[alias]=mod
+    FIELDS[alias]=fields
+    CAPTIONS[alias]=captions
+    COMMANDS[alias]=SETTINGS[mod]
+    LIMITS[alias]={}
+
+
 def prepare(module, drawing, execute=False):
     import msvcrt
     import subprocess
     import sys
 
-    if module not in ("SUN", "DALI", "VENT"):
-        raise ValueError("仅支持 SUN、DALI、VENT")
+    if module not in MODULES.values():
+        raise ValueError("没有适配该模块")
     path = h.case_path(module, drawing)
     profile = dict(module=module, drawing=str(path), native_verified=False)
     if not execute:
@@ -394,7 +416,7 @@ def attach(module, path):
     if doc.GetVariable("CMDACTIVE"):
         raise ValueError("CAD 正忙")
     (pid,) = hosts(module)
-    required = {"SUN": "Sunlight", "DALI": "DaliSet", "VENT": "Vent"}[module]
+    required = {"SUN": "Sunlight", "DALI": "DaliSet", "VENT": "Vent","SPON":"Sponge","BPV":"Sunlight","TERA":"Tera","SEDU":"Sound"}.get(module,"SetBECS")
     target = b.SUITE / (module + "2025") / "SysZ21X64" / ("swr_" + required + ".zrx")
 
     def loaded(file):
@@ -402,6 +424,8 @@ def attach(module, path):
 
     if loaded(target):
         return
+    if module in SETTINGS:
+        raise ValueError("业务组件未就绪，暂不派发")
     dll = b.BASE / "native/GBSParameters.dll"
     if not dll.is_file() or dll.resolve() != dll or '"' in str(dll):
         raise ValueError("请编译参数插件")
@@ -444,7 +468,7 @@ def open_read(name, path, values, action, expected, submit=False):
     ) as proc:
         try:
             selected = False
-            for _ in range(65):
+            for _ in range(390):
                 time.sleep(0.15)
                 try:
                     match(name, path)
@@ -683,6 +707,7 @@ def trial(result, path, save):
     wanted = {**original, **vals}
     result.update(before=original, state="pending_change", restored=False)
     save()
+    actual = None
     try:
         first = open_read(name, path, vals, "apply", original)
         result.update(readback=first["readback"], state="accepted_pending_reopen")
@@ -694,7 +719,7 @@ def trial(result, path, save):
             save()
             result["region"] = sun_region(path, result["region_mm"])
     finally:
-        current = open_read(name, path, {}, "cancel", None)["before"]
+        current = actual if actual is not None and not result.get("region_mm") else open_read(name, path, {}, "cancel", None)["before"]
         if current == wanted and current != original:
             open_read(name, path, restore, "apply", wanted)
             current = open_read(name, path, {}, "cancel", None)["before"]

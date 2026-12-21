@@ -128,3 +128,15 @@ def register(server):
         """启动已安装的 SUN/DALI/VENT，登录后再次调用。仅自动打开空白新会话内的测试副本，按需加载本地参数插件。"""
         import native_params
         return native_params.prepare(module,drawing,execute)
+
+    @server.tool()
+    def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False)->dict:
+        """异步请求当前 cases 副本的斯维尔原生报告，默认预览。PHES 须 calculate=true，ITES 可选全图计算。仅核验新 Office 文档，不代表计算有效。"""
+        import native_report as reports
+        return reports.start(module,drawing,execute,calculate)
+
+    @server.tool()
+    def native_report_status(run:str)->dict:
+        """查看报告执行步骤及文件摘要，不重发命令。"""
+        import native_report as reports
+        return reports.read(run)

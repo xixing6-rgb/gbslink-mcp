@@ -2,7 +2,7 @@
 
 面向 Windows x64 的非官方本地 MCP 原型，目标环境为斯维尔绿建系列 2025 随附的 ZWCAD OEM 2021。首次安装见《先读我.txt》。其他中望版本、AutoCAD 版、其他年份的斯维尔及其他操作系统均未验证。
 
-[更新日志](CHANGELOG.md) · [工具清单](#34-个工具) · [竞赛图表](#竞赛图表)
+[更新日志](CHANGELOG.md) · [工具清单](#36-个工具) · [竞赛图表](#竞赛图表)
 
 ## 先让 MCP 执行
 
@@ -48,8 +48,10 @@
 1. 用 `suite_modules` 确认安装，`native_profile` 查参数名、该版本可选命令、结果类型。每个算例使用独立文件夹，避免不同任务的导出混淆。drawing 可直接填 `module_info` 列出的示例名，执行时自动复制。自有图纸用 cases/模块/ 下的副本及配套文件。
 2. 先预览 `native_run`，核对后传 execute=true。launch=true 才允许尝试启动厂商程序。客户端保持连接并轮询 `workflow_status(run)`。登录请在软件内完成。后台最多等 5 分钟，尝试匹配 OEM 路径、模块进程、COM 窗口和副本，仅在空白未编辑窗口尝试打开副本。若已绑定正确副本，直接用现有会话。连接器不会关闭已有工程、自动接受安全提示或改启动脚本。
 3. 自动 PING 成功后按清单逐条派发。只在收到上一条结束事件且同一会话恢复就绪后继续。只给空列表会做连接测试。请只串联已确认同步完成的命令，异步求解需先看到新结果再请求后续命令。parameters 是计划记录，不能证明已写入软件。缺少的实测设置须标为未核实。
-4. 每次查看 `workflow_status` 的 state、latest、history、remaining 和 note。命令迟滞时核对后台求解或选区。任务延迟和命令结束都不能证明求解成功。`workflow_stop` 停止后续派发，保留在途计算。中断、取消、超时和未知命令均不自动重试。CAD 工作流按安装目录单任务运行，期间请勿另用 cad_action 派发。
-5. 末条命令后等待同目录新文件，稳定后存入 studies/编号/reports。files_captured 表示已取到候选文件。若导出较迟，用 `native_collect` 重新扫描。CSV 用 `report_table` 先查列名，再指定列和单位，必要时传依据、比较符与同单位限值，只统计命中条数。PDF、Word、Excel 只归档，不推定其内容。图片用 `native_artifacts` 和 `native_board` 排版。计算日志和导出文件须保留，哈希只核对文件一致性。
+4. 原生参数窗口使用 `native_parameters`。先 `mode=read`，再用 `mode=test` 做回读和取消。正式 `apply` 或 `roundtrip` 必须把每个待改字段的现值放进 `expected`。roundtrip 会在复核后恢复原值。
+5. 原生报告使用 `native_report` 预览和执行，使用 `native_report_status` 轮询。PHES 的报告需要 `calculate=true`，ITES 可以按需计算。工具只接收本次任务产生的无宏 DOCX 或 XLSX，并检查正文标题。原生提示、计算未完成或文稿身份不唯一时会保持 blocked。
+6. 每次查看 `workflow_status` 的 state、latest、history、remaining 和 note。命令迟滞时核对后台求解或选区。任务延迟和命令结束都不能证明求解成功。`workflow_stop` 停止后续派发，保留在途计算。中断、取消、超时和未知命令均不自动重试。CAD 工作流按安装目录单任务运行，期间请勿另用 cad_action 派发。
+7. 末条命令后等待同目录新文件，稳定后存入 studies/编号/reports。files_captured 表示已取到候选文件。若导出较迟，用 `native_collect` 重新扫描。CSV 用 `report_table` 先查列名，再指定列和单位，必要时传依据、比较符与同单位限值，只统计命中条数。PDF、Word、Excel 只归档，不推定其内容。图片用 `native_artifacts` 和 `native_board` 排版。计算日志和导出文件须保留，哈希只核对文件一致性。
 
 例如对已有 SUN 标注的副本，先预览下面的请求。GBSSUNCSV 是本插件的只读导出命令，会另存标注表，并由工作流绘制 PNG、SVG 和频数表。它不触发重算。
 
@@ -105,7 +107,7 @@
 - 如果电脑操作层拒绝操作该窗口，先使用已有的独立 ZWCAD 窗口完成一次 `NETLOAD` 与绑定。常规命令经插件通信。参数工具另用 CAD COM、进程和控件校验，不依赖鼠标点击。
 - 如果 `NETLOAD` 弹出文件选择框并一直等待，先按 `Esc` 取消当前命令，确认没有另一个模态窗口遮挡，再重新执行。不要关闭或放宽系统安全设置来绕过加载限制。
 
-## 34 个工具
+## 36 个工具
 
 | 工具 | 用法 |
 | --- | --- |
@@ -113,6 +115,8 @@
 | native_parameters | 读取、试填、提交或恢复适配的原生参数 |
 | native_wind_status | 按任务核对 VENT 本地输入、网格与 U、p |
 | native_wind_recover | 队列零网格时在副本上复跑一个原生风场算例 |
+| native_report | 运行固定的原生报告命令，默认预览；只核验本次新建的 Word 或 Excel 文稿 |
+| native_report_status | 查询原生报告步骤、状态和文件摘要，不重发命令 |
 | suite_modules | 查看安装、样例、已识别菜单数及求解器检测结果 |
 | module_info | 输入模块代码，取得本机命令、样例和绑定指令 |
 | sample_copies | 复制该模块示例到 cases，跳过已有文件 |

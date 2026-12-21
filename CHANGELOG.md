@@ -1,5 +1,28 @@
 # 更新日志
 
+## 0.6.0 · 2026-12-22
+
+### 原生参数与报告
+
+本版新增 2 个 MCP 工具，共 36 个。
+
+- `native_parameters` 扩展到 BECS、BESI、PHES、BECH、CEEB、ITES、TERA、SEDU 的工程设置窗口，使用模块进程、工作图纸标题、对话框标题、控件类型和已核对控件文字进行绑定。支持 read、test、apply、roundtrip，确认值必须带 expected，roundtrip 会恢复原值并记录冲突。
+- 新增 `native_report` 和 `native_report_status`。报告命令来自本机菜单扫描，执行前检查样例副本和 CAD 空闲状态，原生步骤按模块白名单处理。只接受本次产生的无宏 DOCX 或 XLSX，并检查压缩包、正文标题和可读内容。
+- 原生报告流程覆盖节能设计、能耗计算、住区热环境、超低能耗、室内舒适温度、建筑碳排放、暖通导出表格和声环境报告。运行结果会保存步骤、文件摘要和模块标题，未确认唯一新文稿时保持 blocked，不自动重发。
+- 参数窗口中的登录、授权、网络版登入、缺少参照、SHX 缺失和计算确认仍由使用者处理。MCP 不接收账号密码，也不操作这些窗口。
+
+### 本机实测
+
+- 完成 13 个模块样例副本和模块进程绑定检查。BECS、SEDU、TERA、BESI 完成参数写入、重开核对并恢复原值，PHES、ITES、BECH、CEEB 完成窗口布局和原生命令路径检查。
+- 生成并核验 BECS、BESI、TERA、PHES 的原生 Word 文稿，正文标题与模块相符。BECH 导出表格、CEEB、ITES 和 SEDU 的部分算例因样例缺少完整计算结果而保留原生提示，不标记为成功报告。
+- BPV 和 SPON 在本机仍停留在网络版登录界面，状态保持待登录。没有把未登录模块计入实机报告成功数。
+
+### 维护
+
+- `catalog.py` 增加 BECH 的原生表格导出命令 `LJ_DCEX`。
+- 版本自检增加 `native_report`、`native_report_status`。本次未提交任何本机 cases、studies、WPS 文稿或登录信息。
+
+
 ## 0.5.0 · 2026-12-21
 
 新增四个 MCP 工具，共 34 个。安装时额外编译 GBSParameters.dll。升级请保留本地案例，按 README 重新运行安装并重连客户端。
