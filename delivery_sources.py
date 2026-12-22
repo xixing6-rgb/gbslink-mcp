@@ -22,7 +22,7 @@ CHART_NAMES = {
     "CEEB": r"carbon\.(?:svg|png)|carbon_(?:comparison|breakdown|lighting)\.csv|carbon_(?:design|reference)\.(?:esr|nr)",
     "BECH": r"annual\.(?:svg|png)|(?:hourly|monthly)\.csv",
     "BPV": r"pv\.(?:svg|png)|pv_(?:hourly|monthly|word_months|word_years)\.csv",
-    "VENT": r"wind_(?:speed|pressure|residuals)(?:_limit_[0-9]{1,4})?\.(?:svg|png|csv)|section_[0-9]{10}[ASW]\.csv",
+    "VENT": r"wind_(?:speed|pressure|residuals|checks|delta|reference)(?:_limit_[0-9]{1,4})?\.(?:svg|png|csv)|section_[0-9]{10}[ASW]\.csv",
     "SUN": r"(?:sun_labels(?:_[0-9]{2})?|sun_hours|sun_shading)\.(?:svg|png)|(?:sun_(?:buildings|hours|shading|text)|labels|grid_[0-9]{2}|positions|counts)\.csv",
 }
 TITLES = {
@@ -58,6 +58,9 @@ TITLES = {
     "wind_speed": "风速分布",
     "wind_pressure": "运动压力",
     "wind_residuals": "迭代残差",
+    "wind_checks": "网格与求解核对",
+    "wind_delta": "同网格风速差",
+    "wind_reference": "末段残差与参考值",
     "sun_labels": "日照标注",
     "labels": "日照标注源表",
     "counts": "标记频数",
@@ -560,7 +563,12 @@ class Collector:
             )
             k = sum(1 for t in rec["recoveries"] if t["solver_reported_convergence"] is True)
             ensure(k == rec["convergence_declarations"], "风场图中收敛声明数量不符")
+            from wind_delivery import validate as check_wind
+
+            check_wind(self, rec, folder)
             note = f"独立对照，上限 {cap} 步。" if cap else "按原参数隔离复跑。"
+            if rec.get("selected_case"):
+                note += f"仅选 {rec['selected_case']}，原任务共 {rec['source_cases']} 个工况。"
             note += f"求解器声明收敛 {k}/{n}。截面采用模型绝对 Z 坐标。未回填厂商队列。"
             self.start(run, m, "通风数据重绘", note, file)
         else:

@@ -5,14 +5,17 @@ segments by vertex IDs. Reject open contours and ambiguous faces instead of fill
 """
 
 from __future__ import annotations
+
 import csv
-from collections import defaultdict
 import hashlib
 import math
 import re
+from collections import defaultdict
 
 import numpy as np
+
 import vent_native as vent
+import wind_contour as contour
 
 CLASSES = {
     "points": "vectorField",
@@ -31,7 +34,9 @@ def block(path, sha):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != sha:
         raise ValueError("计算截面前网格或场文件已变动")
-    data = data.replace(b"\r", b"")
+    data = data.replace(b"\r\r\n", b"\n").replace(b"\r\n", b"\n")
+    if b"\r" in data:
+        raise ValueError("无效的 OpenFOAM ASCII 列表")
     key = path.name
     head, sep, rest = data.partition(b"\n(\n")
     if not sep or len(head) > 32000:
@@ -55,31 +60,93 @@ def block(path, sha):
     return n, rows
 
 
+CHUNK_BYTES = 1024 * 1024
+PARENS = bytes.maketrans(b"()", b"  ")
+
+
+def chunks(data):
+    """Split only at row boundaries. Avoid growing one large array repeatedly on Windows."""
+    start = 0
+    while start < len(data):
+        end = data.find(b"\n", start + CHUNK_BYTES)
+        if end == -1:
+            end = len(data)
+        if end - start > CHUNK_BYTES + 65536:
+            raise ValueError("网格或场记录行过长")
+        yield data[start:end]
+        start = end + 1
+
+
+def face_width(line):
+    size, opening, values = line.strip().partition(b"(")
+    size = size.strip()
+    if (
+        not opening
+        or not size.isdigit()
+        or len(size) > 3
+        or not values.endswith(b")")
+        or b"(" in values
+        or b")" in values[:-1]
+    ):
+        raise ValueError("面索引记录不完整")
+    count = int(size)
+    if count != len(values[:-1].split()):
+        raise ValueError("面索引记录不完整")
+    return count
+
+
 def load(path, sha):
     n, data = block(path, sha)
     key = path.name
     if key == "faces":
-        sizes = np.fromiter((int(line.partition(b"(")[0]) for line in data.splitlines()), dtype=np.int64)
-        if (sizes < 3).any() or (sizes > 512).any() or sizes.sum() > 16000000:
-            raise ValueError("网格面顶点数超出处理范围")
-        # Each line is N(id0 ... idN-1). The extra count token also checks per-face offsets.
-        tokens = np.fromstring(data.replace(b"(", b" ").replace(b")", b" "), sep=" ", dtype=np.int64)
-        starts = np.cumsum(sizes + 1) - sizes - 1
-        if tokens.size != n + sizes.sum() or not np.array_equal(tokens[starts], sizes):
-            raise ValueError("面索引记录不完整")
-        ids = np.delete(tokens, starts)
-        return sizes, ids
+        widths, vertices = [], []
+        total = 0
+        for chunk in chunks(data):
+            if chunk.translate(None, b"0123456789() \n\t"):
+                raise ValueError("面索引记录不完整")
+            sizes = np.fromiter(map(face_width, chunk.split(b"\n")), dtype=np.int64)
+            total += int(sizes.sum())
+            if (sizes < 3).any() or (sizes > 512).any() or total > 16000000:
+                raise ValueError("网格面顶点数超出处理范围")
+            # Recheck the count token positions, not only the aggregate vertex count.
+            tokens = np.asarray(chunk.translate(PARENS).split(), dtype=np.int64)
+            starts = np.cumsum(sizes + 1) - sizes - 1
+            if tokens.size != len(sizes) + sizes.sum() or not np.array_equal(tokens[starts], sizes):
+                raise ValueError("面索引记录不完整")
+            widths.append(sizes)
+            vertices.append(np.delete(tokens, starts))
+        return np.concatenate(widths), np.concatenate(vertices)
     numeric = key in ("points", "U", "p")
     width = 3 if key in ("points", "U") else 1
-    if width == 3:
-        data = data.replace(b"(", b" ").replace(b")", b" ")
-    values = np.fromstring(data, sep=" ", dtype=float if numeric else np.int64)
-    if values.size != n * width or not np.isfinite(values).all():
+    values = np.empty(n * width, dtype=float if numeric else np.int64)
+    used = 0
+    allowed = b"0123456789+- \n\t" + (b"eE." if numeric else b"")
+    for chunk in chunks(data):
+        rows = chunk.count(b"\n") + 1
+        if width == 3:
+            if (
+                chunk.count(b"(") != rows
+                or chunk.count(b")") != rows
+                or not all(
+                    r.startswith(b"(") and r.endswith(b")") and len(r[1:-1].split()) == 3
+                    for r in map(bytes.strip, chunk.split(b"\n"))
+                )
+            ):
+                raise ValueError("场或网格数据缺失或非有限数")
+            chunk = chunk.translate(PARENS)
+        if chunk.translate(None, allowed):
+            raise ValueError("场或网格数据缺失或非有限数")
+        fields = chunk.split()
+        if len(fields) != width * rows or (width == 1 and any(not row.strip() for row in chunk.split(b"\n"))):
+            raise ValueError("场或网格数据缺失或非有限数")
+        values[used : used + len(fields)] = fields
+        used += len(fields)
+    if used != n * width or not np.isfinite(values).all():
         raise ValueError("场或网格数据缺失或非有限数")
     return values.reshape(n, 3) if width == 3 else values
 
 
-def edges(points, sizes, vertices, owner, neighbour, height):
+def edges(points, sizes, vertices, owner, neighbour, height, diagnostics=None):
     if (
         len(sizes) != len(owner)
         or len(neighbour) > len(owner)
@@ -126,12 +193,17 @@ def edges(points, sizes, vertices, owner, neighbour, height):
         distinct = set(cuts)
         if len(distinct) < 2:
             continue
-        if len(distinct) != 2:
-            raise ValueError("局部非凸面存在多重截交，暂不拼接")
-        segment = tuple(sorted(distinct))
-        segments[int(owner[f])].append(segment)
+        if len(distinct) == 2:
+            pieces = [tuple(sorted(distinct))]
+        else:
+            start = last[f] + 1 - sizes[f]
+            pieces = contour.split_quad(points[vertices[start : last[f] + 1]], height, cuts, locations, f)
+            if diagnostics is not None:
+                diagnostics["four_cut_faces"] = diagnostics.get("four_cut_faces", 0) + 1
+                diagnostics["chord_relative_tolerance"] = contour.TOLERANCE
+        segments[int(owner[f])].extend(pieces)
         if f < len(neighbour):
-            segments[int(neighbour[f])].append(segment)
+            segments[int(neighbour[f])].extend(pieces)
     return locations, segments
 
 
@@ -214,10 +286,14 @@ def section(run, info, height):
     ):
         raise ValueError("网格单元与场记录不符")
     sizes, vertices = fetch("constant/polyMesh/faces")
-    coords, segments = edges(points, sizes, vertices, owner, neighbour, height)
+    geometry = {}
+    coords, segments = edges(points, sizes, vertices, owner, neighbour, height, geometry)
     cells = []
     for idx, lines in sorted(segments.items()):
-        poly = polygon(lines, coords)
+        if geometry and any(a < 0 or b < 0 for a, b in lines):
+            poly = contour.components(lines, coords, polygon)
+        else:
+            poly = polygon(lines, coords)
         if poly is None:
             continue
         xy, area = poly
@@ -225,6 +301,9 @@ def section(run, info, height):
         cells.append((idx, xy, area, *values, math.hypot(*values), float(pressure[idx])))
     if not cells:
         raise ValueError("没有可绘制的有效截面")
+    if geometry:
+        geometry["multi_part_cells"] = sum(isinstance(row[1], contour.Components) for row in cells)
+        info["contour"] = geometry
     if (
         vent.evidence_hashes(
             folder,
@@ -239,39 +318,48 @@ def section(run, info, height):
 def stats(cells):
     area = math.fsum(c[2] for c in cells)
     bounds = [
-        min(pt[0] for c in cells for pt in c[1]),
-        min(pt[1] for c in cells for pt in c[1]),
-        max(pt[0] for c in cells for pt in c[1]),
-        max(pt[1] for c in cells for pt in c[1]),
+        min(pt[0] for c in cells for ring in contour.rings(c[1]) for pt in ring),
+        min(pt[1] for c in cells for ring in contour.rings(c[1]) for pt in ring),
+        max(pt[0] for c in cells for ring in contour.rings(c[1]) for pt in ring),
+        max(pt[1] for c in cells for ring in contour.rings(c[1]) for pt in ring),
     ]
     if area > (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]) * 1.00001:
         raise ValueError("截交总面积大于边界面积，拒绝重复计数")
 
     def values(index):
-        return dict(
-            minimum=min(c[index] for c in cells),
-            maximum=max(c[index] for c in cells),
-            area_mean=math.fsum(c[index] * c[2] for c in cells) / area,
-        )
+        return {
+            "minimum": min(c[index] for c in cells),
+            "maximum": max(c[index] for c in cells),
+            "area_mean": math.fsum(c[index] * c[2] for c in cells) / area,
+        }
 
-    return dict(
-        section_cells=len(cells),
-        area_m2=area,
-        xy_bounds_m=bounds,
-        speed_m_s=values(6),
-        kinematic_pressure_m2_s2=values(7),
-    )
+    return {
+        "section_cells": len(cells),
+        "area_m2": area,
+        "xy_bounds_m": bounds,
+        "speed_m_s": values(6),
+        "kinematic_pressure_m2_s2": values(7),
+    }
 
 
 def emit(folder, run, summaries, height, write_csv, write_board):
     if isinstance(height, bool) or not isinstance(height, (int, float)) or not math.isfinite(height):
         raise ValueError("水平截面 Z 坐标必须是有限数值")
     maps = []
+    changes = []
     outputs = []
     for info in summaries:
         items = section(run, info, height)
         info["section"] = dict(z_m=height, **stats(items))
         maps.append((info, items))
+        extra = {}
+        head = []
+        if info.get("iteration_cap") and info.get("baseline_u_sha256"):
+            import wind_delta
+
+            extra, difference = wind_delta.compare(info, items, wind_delta.original_velocity(run, info))
+            changes.append((info, difference))
+            head = wind_delta.HEAD
         if write_csv:
             filename = folder / ("section_" + info["case"] + ".csv")
             with filename.open("x", encoding="utf-8-sig", newline="") as fp:
@@ -291,10 +379,11 @@ def emit(folder, run, summaries, height, write_csv, write_board):
                         "speed_m_s",
                         "p_m2_s2",
                         "polygon_xy_m",
+                        *head,
                     ]
                 )
                 for i, xy, area, *values in items:
-                    geometry = "POLYGON ((" + ", ".join(f"{x:.12g} {y:.12g}" for x, y in xy + [xy[0]]) + "))"
+                    geometry = contour.geometry(xy)
                     writer.writerow(
                         [
                             info["case"],
@@ -306,6 +395,7 @@ def emit(folder, run, summaries, height, write_csv, write_board):
                             area,
                             *values,
                             geometry,
+                            *extra.get(i, []),
                         ]
                     )
             outputs.append(filename)
@@ -313,4 +403,8 @@ def emit(folder, run, summaries, height, write_csv, write_board):
         from wind_maps import render
 
         outputs.extend(render(folder, maps, height))
+        if changes:
+            if len(changes) != len(maps):
+                raise ValueError("对照缺少同网格的原始场，不能计算逐单元风速差")
+            outputs.extend(wind_delta.render(folder, changes))
     return outputs

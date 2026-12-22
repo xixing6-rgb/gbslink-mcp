@@ -2,10 +2,10 @@
 
 import csv
 import math
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
@@ -14,8 +14,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bridge as b
 import vent_native as v
-import wind_sections as w
+import wind_delivery as delivery
+import wind_delta as delta
 import wind_maps as maps
+import wind_sections as w
 
 
 def foam(path, rows, dimensions=""):
@@ -61,15 +63,15 @@ class HorizontalTests(unittest.TestCase):
         self.step.mkdir()
         foam(self.step / "U", ["(3 4 0)", "(0 0 2)"], "0 1 -1 0 0 0 0")
         foam(self.step / "p", ["-1", "2"], "0 2 -2 0 0 0 0")
-        self.info = dict(
-            case=self.case,
-            iteration=8,
-            cells=2,
-            season="夏季",
-            wind_speed_m_s=4,
-            direction_deg=270,
-            solver_reported_convergence=False,
-        )
+        self.info = {
+            "case": self.case,
+            "iteration": 8,
+            "cells": 2,
+            "season": "夏季",
+            "wind_speed_m_s": 4,
+            "direction_deg": 270,
+            "solver_reported_convergence": False,
+        }
         self.bind()
 
     def bind(self):
@@ -105,6 +107,63 @@ class HorizontalTests(unittest.TestCase):
         for key in ("speed_m_s", "kinematic_pressure_m2_s2"):
             self.assertAlmostEqual(sum(self.info["section"][key]["legend"]["area_share_percent"]), 100)
 
+    def prepare_comparison(self):
+        import shutil
+
+        new = v.recovery_path(self.run, self.case, 12)
+        shutil.copytree(self.folder, new)
+        (self.folder / "8").rename(self.folder / "4")
+        foam(self.folder / "4/U", ["(1 0 0)", "(0 0 4)"], "0 1 -1 0 0 0 0")
+        rec = v.inspect(self.folder)
+        rec.update(case=self.case, run=self.run, folder=str(self.folder))
+        rec.update(solver_files=v.evidence_hashes(self.folder, rec))
+        b.save(self.folder / "state.json", rec)
+        self.info.update(
+            baseline_u_sha256=rec["velocity"]["sha256"],
+            iteration_cap=12,
+            baseline_iteration=4,
+            baseline_residuals_match=True,
+        )
+
+    def test_matched_area_change_can_cancel_in_signed_mean(self):
+        self.prepare_comparison()
+        out = w.emit(self.root, self.run, [self.info], 1.5, True, True)
+        data = self.info["section"]["speed_change"]
+        self.assertAlmostEqual(data["baseline_mean_m_s"], 3)
+        self.assertAlmostEqual(data["signed_mean_m_s"], 0)
+        self.assertAlmostEqual(data["mean_absolute_m_s"], 8 / 3)
+        self.assertEqual(data["max_absolute_m_s"], 4)
+        self.assertAlmostEqual(sum(data["area_share_percent"]), 100)
+        self.assertAlmostEqual(data["area_share_percent"][0], 200 / 3)
+        self.assertAlmostEqual(data["area_share_percent"][-1], 100 / 3)
+        svg = self.root / "wind_delta_limit_12.svg"
+        self.assertIn(svg, out)
+        self.assertIn("2.6667", "".join(ET.parse(svg).getroot().itertext()))
+        delivery.check_section(out[0], self.info, 12, self.run)
+        with out[0].open(encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual([float(r["delta_speed_m_s"]) for r in rows], [4, -2])
+        out[0].write_bytes(out[0].read_bytes().replace(b",-2.0", b",2.0"))
+        with self.assertRaisesRegex(ValueError, "截面 CSV"):
+            delivery.check_section(out[0], self.info, 12, self.run)
+
+    def test_different_mesh_prevents_speed_difference(self):
+        self.prepare_comparison()
+        self.info["solver_files"]["constant/polyMesh/owner"] = "a" * 64
+        with self.assertRaisesRegex(ValueError, "同网格"):
+            delta.original_velocity(self.run, self.info)
+
+    def test_baseline_field_changed_since_comparison(self):
+        self.prepare_comparison()
+        (self.folder / "4/U").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "同网格"):
+            w.emit(self.root, self.run, [self.info], 1.5, True, False)
+
+    def test_empty_or_nonfinite_change_is_not_a_zero(self):
+        for rows in ([], [(0, 1, 1)], [(1, math.nan, 1)], [(1, 0, math.inf)]):
+            with self.assertRaises(ValueError):
+                delta.summarise(rows)
+
     def test_wrong_units_and_malformed_neighbours_are_blocked(self):
         for invalid in (["1", "-1"], ["-1"] * 11, ["1"] + ["0"] * 10):
             foam(self.mesh / "neighbour", invalid)
@@ -131,9 +190,31 @@ class HorizontalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "变动"):
             w.section(self.run, self.info, 1.5)
 
+    def test_chunk_splits_preserve_vertices_fields_and_cell_ids(self):
+        reference = w.section(self.run, self.info, 1.5)
+        for size in (1, 5, 22, 56, 123):
+            with self.subTest(size=size), patch.object(w, "CHUNK_BYTES", size):
+                self.assertEqual(w.section(self.run, self.info, 1.5), reference)
+
+    def test_equal_aggregate_size_can_hide_a_broken_row(self):
+        import hashlib
+
+        for key, rows in (
+            ("faces", ["4(1 2 3)", "3(0 1 2 3)"]),
+            ("faces", ["3(1( 2 3)", "3(0 1 2)"]),
+            ("points", ["(1 2)", "(0 1 2 3)"]),
+            ("points", ["(1 2 3)", "0 1 2"]),
+            ("owner", ["0 1", " ", "2"]),
+            ("neighbour", ["0_1", "1"]),
+        ):
+            file = self.root / key
+            foam(file, rows)
+            with self.subTest(key=key, rows=rows), self.assertRaises(ValueError):
+                w.load(file, hashlib.sha256(file.read_bytes()).hexdigest())
+
     def test_common_colour_bins_with_matching_zero_point(self):
         sample = w.stats(w.section(self.run, self.info, 1))
-        series = [(dict(section=sample), [])]
+        series = [({"section": sample}, [])]
         bins = maps.chart_scale(series, True)
         self.assertEqual(bins[6], 0)
         self.assertAlmostEqual(bins[-1], -bins[0])

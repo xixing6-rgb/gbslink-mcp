@@ -1,6 +1,6 @@
 # 离线成果交付与接收核对
 
-GBSLink 0.15.0　·　Windows x64
+GBSLink 0.16.0　·　Windows x64
 
 忘记任务号时，调用 `native_history` 并传入 `{"view":"candidate"}`。按需指定模块和工作图，核对每条记录对应的来源。候选仍需执行下方的归档预览。详见[找回任务](history.md)。
 
@@ -20,6 +20,7 @@ GBSLink 0.15.0　·　Windows x64
 | `native_carbon_analysis` | 生成复核成果后的 `export_id` | 对照原生 Word 和两组 ESR、NR 重建 CSV，复核原始摘要。`include_native_data=true` 时另附四份文件 |
 | `native_pv_yield` | 生成图表或 CSV 后的 `export_id` | 绑定报告时复核图纸、源文件、Word 及已识别的月表和逐年表。收录已关联的工程、经济分析和发电数据 |
 | `native_wind_status` | `recovery_diagnostics.export_id` | 复跑或对照的图表和 CSV。原参数记录摘要与各季诊断必须相符 |
+| `native_wind_batch_status` | 已导出批次的 `export_id` | 先核对来源是否仍有效。打包时重查图纸、参数、原输入、网格、场文件与日志。逐单元 CSV 复核速度分量、运动压力和面积加权值 |
 | `sun_labels` | `export_id` | 标注源表、分组、频数、图表。工作流自动出图时取对应文件的 `charts.export_id` |
 
 - 传入 PDF 任务时不必再单独传同一份 Word 的任务号。按任务保留各自副本和证据，同一份工作簿或标注源表可能在不同任务中出现多次。任务编号不能重复。
@@ -96,7 +97,12 @@ GBSLink 0.15.0　·　Windows x64
 
 ## 本机验收结果
 
-2026-12-22，斯维尔绿建 2025 与 ZWCAD OEM 2021。各样例的工程地点和工况不同，验收数字只用于核对连接器。
+2026-12-22 至 23 日，斯维尔绿建 2025 与 ZWCAD OEM 2021。各样例的工程地点和工况不同，验收数字只用于核对连接器。
+
+### 0.16.0
+
+- [VENT 通风样例](verification-0.16.md)把队列零网格、隔离复算、收敛声明及完整截面统计分开列示。批次号用于查询，图表导出号用于归档。
+- 指定单工况时明确列出来源总数和本次选择。打包前会核对日志与输入，无法仅用旧图表代替本机计算证据。已归档的 ZIP 仍可在另一台机器进行离线文件核对。
 
 ### 0.15.0
 

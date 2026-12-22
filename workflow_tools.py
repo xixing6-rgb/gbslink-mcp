@@ -9,7 +9,7 @@ def register(server):
     @explain
     def native_history(module:str="",drawing:str="",kind:str="all",view:str="all",
                        limit:int=20,offset:int=0,related:str="")->dict:
-        """只读找回本机任务号。kind 可选 report、parameters、artifact、pdf、images、tables、cad、chart、workflow、delivery 或 all。view 可选 attention、active、candidate 或 all。drawing 需指定模块，按副本路径及可用摘要筛选。related 查来源和派生成果。candidate 需另经 native_delivery 预览核实。"""
+        """只读找回本机任务号。kind 可选 report、parameters、wind_batch、artifact、pdf、images、tables、cad、chart、workflow、delivery 或 all。view 可选 attention、active、candidate 或 all。drawing 需指定模块，按副本路径及可用摘要筛选。related 查来源和派生成果。candidate 需另经 native_delivery 预览核实。"""
         import native_history as history
         return history.search(module,drawing,kind,view,limit,offset,related)
 
@@ -143,16 +143,47 @@ def register(server):
         return native_params.operate(dialog,drawing,values,mode,expected,region_mm)
 
     @server.tool()
+    @explain
+    def native_wind_runtime(execute:bool=False)->dict:
+        """预检本机 VENT 稳态程序与运行库。execute=true 分别在安装位置和独立临时目录以 -help 检查四个程序的启动。只用固定路径和程序，不运行算例脚本，不改全局 PATH。"""
+        from vent_runtime import diagnostic
+        return diagnostic(execute)
+
+    @server.tool()
+    @explain
+    def native_wind_batch(run:str,execute:bool=False,iteration_cap:int=0,section_z_m:float|None=None,
+                          export_csv:bool=True,export_board:bool=True,expected_plan_sha256:str="")->dict:
+        """从 VENT 参数提交任务 run 逐季复算所有已结束且零网格的稳态工况。原队列不写回，不生成原生 Word。默认预览，执行后请用返回的批次 run 查询 native_wind_batch_status。已有记录仅核对，原始输入变化时停止。"""
+        from wind_batch import batch
+        return batch(run,execute,iteration_cap,section_z_m,export_csv,export_board,expected_plan_sha256)
+
+    @server.tool()
+    @explain
+    def native_wind_resume(run:str,execute:bool=False,expected_plan_sha256:str="")->dict:
+        """按中断或出图失败批次编号预览恢复。出图失败仅复核和重导，不再求解。确认旧进程退出且没有正步场后，在新目录从头复算该季并复用已完成工况。执行需传本次预览的 plan_sha256。保留中断记录，仍用 native_wind_batch_status 查询新批次。"""
+        from wind_resume import resume
+        return resume(run,execute,expected_plan_sha256)
+
+    @server.tool()
+    @explain
+    def native_wind_batch_status(run:str)->dict:
+        """查通风复算批次编号，查看当前步骤、迭代、网格及导出编号。导出后重新核对源文件与输出，交付使用返回的 export_id。"""
+        from wind_batch import status
+        return status(run)
+
+    @server.tool()
+    @explain
     def native_wind_status(run:str,include_recovery:bool=False,export_csv:bool=False,export_board:bool=False,
-                           iteration_cap:int=0,section_z_m:float|None=None)->dict:
-        """核验 VENT 队列与 U/p 场。include_recovery 检查复跑日志。iteration_cap 选择已有独立对照。section_z_m 指求解坐标的绝对 Z 米值，核对各季同标高的速度、运动压力和截面面积，可导出 CSV 与图。此操作不会启动计算。"""
-        if include_recovery or export_csv or export_board or iteration_cap or section_z_m is not None:
+                           iteration_cap:int=0,section_z_m:float|None=None,case:str='')->dict:
+        """核验 VENT 队列与 U/p 场。include_recovery 核对复跑日志、网格及 U/p 数量，有完整网格记录时一并导出过程警告和末次坏面数。case 可指定本次提交中的单一工况，默认整组。iteration_cap 选择已有独立对照。section_z_m 指求解坐标的绝对 Z 米值，核对各季同标高的速度、运动压力和截面面积，可导出 CSV 与图。此操作不会启动计算。"""
+        if case or include_recovery or export_csv or export_board or iteration_cap or section_z_m is not None:
             from wind_quality import diagnose
-            return diagnose(run, export_csv, export_board, iteration_cap, section_z_m)
+            return diagnose(run, export_csv, export_board, iteration_cap, section_z_m, selected_case=case)
         import vent_native
         return vent_native.status(run)
 
     @server.tool()
+    @explain
     def native_wind_recover(run:str,case:str,execute:bool=False,iteration_cap:int=0)->dict:
         """本机 VENT 队列结束且零网格时在副本复跑。仅可信测试图。若复跑达到原上限且未声明收敛，可另用 iteration_cap 整数设置更高上限，在相同网格上从零做独立对照。默认预览，再次调用查询。"""
         import vent_native

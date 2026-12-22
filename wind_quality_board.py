@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from load_board import Sheet, INK, RULE, MUTED
+
+from load_board import INK, MUTED, RULE, Sheet
 
 CURVES = {"Ux": "#275e9a", "Uy": "#b85724", "Uz": "#167674", "p": "#865594"}
 TEAL = "#0e766f"
@@ -40,7 +41,8 @@ def render(folder, charts):
         58,
         190,
         ("复用对应网格，仅改迭代上限，从第 1 步重算。" if cap else "采用同一次提交的原始输入。")
-        + "各图共用步数轴和对数刻度，彩线为每步首次线性求解的初始残差。",
+        + ("各图共用步数轴和对数刻度，" if total > 1 else "仅显示一个工况，纵轴为对数刻度，")
+        + "彩线为每步首次线性求解的初始残差。",
         20,
         MUTED,
     )

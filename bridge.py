@@ -15,7 +15,17 @@ def valid(x):
  return x
 def save(p,obj):
  tmp=p.with_name(p.name+'.'+uuid.uuid4().hex+'.tmp')
- tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding='utf8')
+ # On Windows a reader, scanner or indexer may briefly deny replacement. Never
+ # truncate the last good receipt or drop a calculation because a poll overlaps.
+ with tmp.open("x", encoding="utf8") as stream:
+  stream.write(json.dumps(obj,ensure_ascii=False,indent=2))
+ for wait in (0.02,0.04,0.08,0.16,0.32,0.64,1.0):
+  try:
+   tmp.replace(p)
+   return
+  except PermissionError:
+   time.sleep(wait)
+ # Keep the complete unique temporary file for diagnosis if access stays denied.
  tmp.replace(p)
 def read(p):return json.loads(p.read_text(encoding='utf-8-sig'))
 def inventory():

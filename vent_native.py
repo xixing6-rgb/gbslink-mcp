@@ -194,6 +194,16 @@ def recovery_path(run, case, iteration_cap=0):
     target = b.BASE / "studies" / b.valid(run) / ("retry-" + case + tag)
     if target.resolve() != target:
         raise ValueError("复跑目录异常")
+    base = target
+    for attempt in range(1, 10):
+        candidate = base.with_name(base.name + f"-resume-{attempt}")
+        if candidate.resolve() != candidate:
+            raise ValueError("复跑目录异常")
+        if not candidate.exists():
+            break
+        if not target.is_dir() or not candidate.is_dir():
+            raise ValueError("复跑目录异常")
+        target = candidate
     return target
 
 
@@ -257,11 +267,19 @@ def comparison(run, case, iteration_cap):
     return meta, changed
 
 
-def recover(run, case, execute=False, iteration_cap=0):
+def recover(run, case, execute=False, iteration_cap=0, *, restart=None):
     import subprocess
     import sys
 
     work = recovery_path(run, case, iteration_cap)
+    if restart is not None:
+        from wind_resume import interrupted
+
+        if not execute or interrupted(run, case, iteration_cap) != restart:
+            raise ValueError("中断现场已发生变化，不重复派发")
+        work = work.parent / restart["next"]
+        if work.resolve() != work or work.exists():
+            raise ValueError("中断现场已发生变化，不重复派发")
     if work.exists():
         if work.resolve() != work:
             raise ValueError("路径异常")
@@ -336,10 +354,12 @@ def recover(run, case, execute=False, iteration_cap=0):
         )
     if not execute:
         return plan
+    if restart is not None:
+        plan["restarted_from"] = restart
     work.mkdir()
     plan.update(state="queued", started=time.time())
     b.save(work / "state.json", plan)
-    with (work / "solver.log").open("wb") as log:
+    with (work / "solver.log").open("xb") as log:
         subprocess.Popen(
             [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), run, case, str(iteration_cap)],
             cwd=b.BASE,
@@ -352,7 +372,8 @@ def recover(run, case, execute=False, iteration_cap=0):
 
 
 def compute(run, case, iteration_cap=0):
-    import os
+    import ctypes
+    import vent_runtime
     import shutil
     import subprocess
     import tempfile
@@ -434,11 +455,9 @@ def compute(run, case, iteration_cap=0):
                     shutil.copyfileobj(inp, out)
                 if h.digest(work / rel) != meta["baseline_files"][rel]:
                     raise ValueError("原始网格在复制期间发生变化")
-        suite = b.SUITE / "VENT2025/cfd/core-2017-2"
-        proj = suite / "ofcore-2.1"
-        plat = "platforms/linuxmingw-w64DPOpt"
-        lib = proj / plat / "lib"
-        third = suite / "ThirdParty-2.1" / plat / "lib"
+        ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+        inventory = vent_runtime.catalog()
+        update(runtime_sha256=inventory[2], runtime_libraries=len(inventory[0])-len(vent_runtime.PROGRAMS))
         programs = {
             "surfaceFeatureEdges": [
                 "-angle",
@@ -454,35 +473,12 @@ def compute(run, case, iteration_cap=0):
             programs = {"porousSimpleFoam": []}
         with tempfile.TemporaryDirectory(prefix="vent-", dir=work) as td:
             stage = Path(td)
-            for directory in [
-                third / "MS-MPI-8.1",
-                proj / plat / "mingw64",
-                lib / "MS-MPI-8.1",
-                lib,
-                third,
-            ]:
-                for file in directory.glob("*.dll"):
-                    if file.resolve() != file:
-                        raise ValueError("运行库路径异常")
-                    if not (stage / file.name).exists():
-                        shutil.copyfile(file, stage / file.name)
-            env = dict(
-                os.environ,
-                WM_PROJECT="ofcore",
-                WM_PROJECT_VERSION="2.1",
-                WM_PROJECT_INST_DIR=str(suite),
-                WM_PROJECT_DIR=str(proj),
-                FOAM_LIBBIN=td,
-                FOAM_APPBIN=td,
-                FOAM_INST_DIR=str(suite),
-                HOME=str(suite),
-            )
+            vent_runtime.stage(stage, programs, inventory)
+            env = vent_runtime.environment(stage)
             for name, args in programs.items():
-                exe = proj / plat / "bin" / (name + ".exe")
-                if exe.resolve() != exe:
-                    raise ValueError("程序路径异常")
-                target = stage / exe.name
-                shutil.copyfile(exe, target)
+                target = stage / (name + ".exe")
+                if h.digest(target) != inventory[1][target.name]:
+                    raise ValueError(vent_runtime.FAILED)
                 update(state="running", step=name)
                 code = subprocess.run(
                     [str(target), *args],
@@ -493,7 +489,8 @@ def compute(run, case, iteration_cap=0):
                     timeout=1800,
                 ).returncode
                 if code:
-                    raise RuntimeError(f"{name} 退出码 {code}")
+                    detail = vent_runtime.CODES.get(code & 0xFFFFFFFF, "请检查求解日志")
+                    raise RuntimeError(f"{name} 退出码 0x{code & 0xFFFFFFFF:08X}，{detail}")
         report = inspect(work)
         log = (work / "solver.log").read_bytes()[-32000:]
         report["solver_reported_convergence"] = bool(

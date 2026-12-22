@@ -26,7 +26,7 @@
 | --- | --- | --- | --- |
 | SUN 日照 | `LJ_RZ_RZBG` 日照报告 | 自动核对并选择三张已有原表 | [Word、PDF、表格和重绘实测](verification-0.15.md)，无重算 |
 | DALI 采光 | `LJ_CG_CGBG` 采光报告 | — | Word 待验 |
-| VENT 通风 | `LJ_V_SWBG` 室外报告 | — | Word 待验，独立求解另计 |
+| VENT 通风 | `LJ_V_SWBG` 室外报告 | — | Word 待验，[本机三季隔离复跑](verification-0.16.md)另计 |
 | BPV 光伏 | `LJ_RZ_GFBG` 光伏报告 | `LJ_RZ_GFFD` → `LJ_RZ_JJXY` → 报告 | Word |
 | BECS 节能 | `LJ_JNBG` 节能报告 | — | Word |
 | BESI 能耗 | `LJ_BSBG` 能耗报告 | — | Word |

@@ -17,6 +17,7 @@ _LAYOUT = {
     "studies": {
         "report.json": "report",
         "parameters.json": "parameters",
+        "wind-batch.json": "wind_batch",
         "artifacts.json": "artifact",
         "run.json": "workflow",
     },
@@ -119,6 +120,7 @@ _STATES = (
     }
 )
 _LOOKUP = {
+    "wind_batch": ("native_wind_batch_status", "run"),
     "report": ("native_report_status", "run"),
     "artifact": ("native_artifact_status", "run"),
     "workflow": ("workflow_status", "run"),
@@ -272,7 +274,15 @@ def _load(reader, rid, kind, path):
     if kind in ("report", "parameters", "artifact", "pdf", "delivery", "workflow"):
         legacy = kind == "parameters" and "run" not in rec and Path(rec.get("record", "")) == path
         _guard(legacy or rec.get("run") == rid)
-    if kind in ("report", "artifact"):
+    if kind == "wind_batch":
+        from wind_batch import check
+
+        _guard(rec.get("run") == rid and m == "VENT")
+        check(rec)
+        state = worker_state(rec)["state"]
+        source = rec["parameter_run"]
+        subtype = "wind_recovery"
+    elif kind in ("report", "artifact"):
         state = worker_state(rec)["state"]
         if kind == "report":
             subtype = rec.get("format", "word")
@@ -382,9 +392,12 @@ def _binding(index, rid, visited=()):
             "images": {"report", "pdf"},
             "tables": {"report", "pdf"},
             "pdf": {"report"},
+            "wind_batch": {"parameters"},
             "chart": {"parameters"} if row["subtype"] == "wind" else {"report"},
         }
         _guard(parent["module"] == row["module"] and parent["kind"] in allowed[row["kind"]])
+        if row["kind"] == "wind_batch":
+            _guard(parent["subtype"] == "submit" and parent["state"] == "inputs_verified")
         path, digest = _binding(index, source, visited + (rid,))
         _guard(not (dwg and path and dwg != path or sha and digest and sha != digest))
         dwg = dwg or path

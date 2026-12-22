@@ -1,10 +1,13 @@
 """VENT cell sections. Colours represent the original field values, without smooth interpolation."""
 
 from __future__ import annotations
-from collections import defaultdict
+
 import bisect
 import math
-from load_board import Sheet, INK, MUTED, RULE
+from collections import defaultdict
+
+from load_board import INK, MUTED, RULE, Sheet
+from wind_contour import rings
 
 SPEED = [
     "#173754",
@@ -54,7 +57,22 @@ def chart_scale(maps, pressure):
 
 
 def colour_index(edges, value):
-    return max(0, min(11, bisect.bisect_right(edges, value) - 1))
+    return max(0, min(len(edges) - 2, bisect.bisect_right(edges, value) - 1))
+
+
+def distribution(sheet, x, y, width, shares, bins, colors, unit):
+    """Use the free space next to a single cut for the full distribution."""
+    t = sheet.text
+    t(x, y + 16, "截面面积分布    /    " + unit, 19, INK, True)
+    t(x + width, y + 16, "面积占比", 17, MUTED, False, "end")
+    for k, share in enumerate(shares):
+        yy = y + 56 + k * 34
+        a, b = bins[k : k + 2]
+        name = f"{a:g} 至 {b:g}" if math.isfinite(a + b) else (f"< {b:g}" if a == -math.inf else f"≥ {a:g}")
+        t(x, yy, name, 16, MUTED)
+        sheet.rect(x + 146, yy - 13, width - 244, 14, "#e6ebe6")
+        sheet.rect(x + 146, yy - 13, (width - 244) * share / 100, 14, colors[k])
+        t(x + width, yy, f"{share:.2f}%", 16, INK, False, "end")
 
 
 def draw_cells(sheet, plot, cells, scale, bins, palette, pressure):
@@ -71,10 +89,11 @@ def draw_cells(sheet, plot, cells, scale, bins, palette, pressure):
         value = p if pressure else mag
         idx = colour_index(bins, value)
         area[idx] += a
-        vertices = [project(v) for v in poly]
-        bycolour[idx].append("M" + " L".join(f"{i:.3f} {j:.3f}" for i, j in vertices) + " Z")
-        if sheet.image:
-            sheet.canvas.polygon([(round(i * 2), round(j * 2)) for i, j in vertices], fill=palette[idx])
+        for ring in reversed(rings(poly)):
+            vertices = [project(v) for v in ring]
+            bycolour[idx].append("M" + " L".join(f"{i:.3f} {j:.3f}" for i, j in vertices) + " Z")
+            if sheet.image:
+                sheet.canvas.polygon([(round(i * 2), round(j * 2)) for i, j in vertices], fill=palette[idx])
         if pressure or math.hypot(ux, uy) < 1e-6:
             continue
         cx = sum(t[0] for t in vertices) / len(vertices)
@@ -122,7 +141,8 @@ def render_one(folder, maps, height, pressure):
     sheet.line([(58, 70), (1680, 70)], INK, 1.5)
     t(58, 137, title, 44, INK, True)
     t(1680, 136, f"Z = {height:g} m", 35, TEAL, True, "end")
-    t(58, 181, "按求解坐标的固定标高截取。各季同尺度、同色标，空白处无截交流体单元。", 19, MUTED)
+    msg = "各季同尺度、同色标，" if total > 1 else "当前仅显示一个工况，"
+    t(58, 181, "按求解坐标的固定标高截取。" + msg + "空白处无截交流体单元。", 19, MUTED)
     t(1680, 181, "X 向右    /    Y 向上", 18, MUTED, False, "end")
     t(58, 242, "运动压力  /  " + unit if pressure else "三维风速  /  " + unit, 19, INK, True)
     if not pressure:
@@ -164,8 +184,10 @@ def render_one(folder, maps, height, pressure):
             True,
             "end",
         )
-        plot = (x, 398, width, 457, bnds[pos])
+        plot = (x, 398, width * 0.55 if total == 1 else width, 457, bnds[pos])
         s = draw_cells(sheet, plot, cells, scale, bins, colors, pressure)
+        if total == 1:
+            distribution(sheet, x + width * 0.57, 405, width * 0.43, s, bins, colors, unit)
         shares.append(s)
         distance = 10 ** math.floor(math.log10(110 / scale))
         distance *= max(v for v in (1, 2, 5, 10) if v * distance * scale <= 110)
@@ -199,7 +221,9 @@ def render_one(folder, maps, height, pressure):
     t(
         58,
         1183,
-        "原始输入来自 VENT，在独立副本中使用随附求解器计算。沿单元边线截交，按单元原值着色，未做空间插值。",
+        "VENT 隔离复跑。四交点翘曲面采用双线性交线近似，同一单元分离的截面合并统计。流场按原值着色。"
+        if any(info.get("contour") for info, _ in maps)
+        else "原始输入来自 VENT，在独立副本中使用随附求解器计算。沿单元边线截交，按单元原值着色，未做空间插值。",
         16,
         MUTED,
     )
@@ -216,13 +240,13 @@ def render_one(folder, maps, height, pressure):
     filename = "wind_pressure" if pressure else "wind_speed"
     if cap:
         filename += f"_limit_{cap}"
-    return sheet.save(folder, filename), dict(
-        field=field,
-        unit=unit,
-        edges=bins,
-        colors=colors,
-        area_share_percent={info["case"]: s for (info, _), s in zip(maps, shares)},
-    )
+    return sheet.save(folder, filename), {
+        "field": field,
+        "unit": unit,
+        "edges": bins,
+        "colors": colors,
+        "area_share_percent": {info["case"]: s for (info, _), s in zip(maps, shares)},
+    }
 
 
 def render(folder, maps, height):
@@ -230,11 +254,11 @@ def render(folder, maps, height):
     for pressure in (False, True):
         files, legend = render_one(folder, maps, height, pressure)
         for info, _ in maps:
-            info["section"][legend["field"]]["legend"] = dict(
-                edges=legend["edges"],
-                colors=legend["colors"],
-                unit=legend["unit"],
-                area_share_percent=legend["area_share_percent"][info["case"]],
-            )
+            info["section"][legend["field"]]["legend"] = {
+                "edges": legend["edges"],
+                "colors": legend["colors"],
+                "unit": legend["unit"],
+                "area_share_percent": legend["area_share_percent"][info["case"]],
+            }
         outputs.extend(files)
     return outputs

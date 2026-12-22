@@ -1,6 +1,6 @@
 # 找回原生任务与核对报告
 
-GBSLink 0.15.0 · Windows x64 · 2026-12-22
+GBSLink 0.16.0 · Windows x64 · 2026-12-23
 
 客户端断开或换了对话时，先找原任务。查询过程不会启动 CAD、打开 Office、保存图纸或重新计算。任务存在当前安装目录中。换了安装目录时，请在原安装的客户端连接中查看和归档历史。只复制一份 JSON 到新目录会丢失绑定关系。
 
@@ -17,7 +17,7 @@ GBSLink 0.15.0 · Windows x64 · 2026-12-22
 | `module` | 省略时列出各模块及打包记录。打包记录可能包含多个模块，仅在省略模块筛选时列出 |
 | `drawing` | 需同时提供模块及现存的工作图。优先核对路径和记录里的 SHA-256。只有路径的回执会明确标记 `path_only` |
 | `view` | `all` 为全部，`active` 查仍在处理的任务，`attention` 查阻塞、中断或需复核的任务，`candidate` 查可尝试交付预览的编号 |
-| `kind` | `report` 报告、`parameters` 参数、`artifact` 文件扫描、`pdf` 转换、`images` 原图、`tables` 正文表格、`cad` CAD 命令、`chart` 图表、`workflow` 原生工作流、`delivery` 已打包记录、`all` 全部 |
+| `kind` | `report` 报告、`parameters` 参数、`wind_batch` 通风批次、`artifact` 文件扫描、`pdf` 转换、`images` 原图、`tables` 正文表格、`cad` CAD 命令、`chart` 图表、`workflow` 原生工作流、`delivery` 已打包记录、`all` 全部 |
 | `limit` 和 `offset` | 每页最多 32 条，默认 20 条。下一页传回 `next_offset`，为空即结束。按回执修改时间倒序，有任务更新时应刷新第一页 |
 | `related` | 传入任一已找到的编号。沿明确的来源编号找上游记录和同源导出物。没有明确来源的任务不会按时间或文件名自动合并 |
 
@@ -28,6 +28,8 @@ GBSLink 0.15.0 · Windows x64 · 2026-12-22
 ```
 
 `items[].id` 是需要找回的编号。提供了 `status_tool` 和 `status_args` 时可以直接据此查询原任务。`source_id` 指向来源。`updated_utc` 是本机记录写入时间，不能用作模拟日期。返回结果不包含路径、账号、CAD 提示原文、参数值、项目名称和任意错误文本。查询仍保留本机编号，请按项目资料管理。
+
+通风批次用 `kind=wind_batch` 查询。`related` 可填参数任务号、批次号或图表导出号。对 `worker_interrupted`，先用批次号调用 `native_wind_batch_status` 核实。原进程已经退出后，按[通风恢复步骤](verification-0.16.md)预览。中断回执会保留，恢复后请查询新批次。交付请选择该批次返回的 `export_id`。 若是 `blocked` 且 `phase=export`，先读取 `reason`。解决出图原因后用同一恢复工具预览。只允许复用全部已完成的工况。
 
 - 指定图纸后，`excluded_by_drawing` 会区分路径不同、缺路径和图纸已改变。即使两份 DWG 完全相同，也不会把乙目录的任务归到甲目录。只记了摘要的旧图表需先去掉 `drawing` 筛选再找。
 - `skipped` 记录无法可靠识别的编号数，例如重号、损坏、缺少上游或模块不一致。无 CAD 的独立算例请用原有 `job_status`。查询限 4,096 条记录、单份 JSON 2 MB、合计读取 64 MB。超过总量时会明确报错。
