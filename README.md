@@ -1,8 +1,8 @@
-# GBSLink 0.9.0
+# GBSLink 0.10.0
 
 让 MCP 客户端在本机调用斯维尔绿建系列 2025 和随附的 ZWCAD OEM 2021。非官方开源项目，MIT 许可，面向 Windows x64 简体中文版。其他 CAD 宿主、产品年份及操作系统尚未实测。
 
-[首次安装](先读我.txt) · [模块实测表与调用示例](docs/verification-0.8.md) · [离线交付与复核](docs/delivery.md) · [更新日志](CHANGELOG.md) · [45 个工具](#45-个工具) · [竞赛图表](#竞赛图表)
+[首次安装](先读我.txt) · [模块实测表](docs/verification-0.8.md) · [本版实测与调用示例](docs/verification-0.10.md) · [离线交付与复核](docs/delivery.md) · [更新日志](CHANGELOG.md) · [46 个工具](#46-个工具) · [竞赛图表](#竞赛图表)
 
 ## 目前能做到哪一步
 
@@ -10,10 +10,11 @@
 | --- | --- |
 | 模块与窗口 | 本机发现 13 个模块、71 条白名单菜单命令。提供 14 个原生参数窗口适配。各模块可写字段和实测深度不同 |
 | 原生文稿 | 累计核验 8 个模块的 Word 报告，其中 BECH、BPV、SPON 在 0.8 版补齐。BECH 另实测导出 8,760 条逐时记录的原生 Excel |
-| PDF | 8 份已核验的原生 Word 经 WPS 转换，核对页树和页面尺寸。保留原文稿供复查 |
+| 文稿与原图 | 8 份 Word 经 WPS 转换共 212 页。按正文引用提取短边至少 120 像素的原图 136 张，可按编号与尺寸筛选 |
+| 光伏 | 北京样例一次发起精算、经济分析和 Word 输出。复核 8,760 行、12 个月与两张逐年表的 25 年发电量，保留低收益警告 |
 | 数据与图表 | 已按样例重绘日照分档、全年冷热负荷、逐时光伏发电、通风残差、风速与运动压力图。保留单位、来源摘要、统计口径和 CSV |
 | CAD | BPV 样图实测 DWG 导出并由中望重读，模型空间 485 个实体。DXF 实文件经独立读取核对，详见[验收记录](docs/verification-0.8.md) |
-| 成果交付 | 已用 16 份本机回执生成离线目录和 ZIP，包含 10 个模块的 62 个文件。每件标明来源。接收方可用 `06-verify.cmd` 离线核对 |
+| 成果交付 | 已用 24 份本机回执生成离线目录和 ZIP，包含 10 个模块的 197 个文件。每件标明来源。接收方可用 `06-verify.cmd` 离线核对 |
 | 部署与排障 | 01 安装、03 自检、05 诊断。原生任务按宿主和工作图核对身份，授权不足时停止，不反复拉起登录框 |
 
 ## 快速开始
@@ -25,6 +26,8 @@
 
 ## 生成一套可交付的本机成果
 
+需要报告原图时，先调用 `native_report_images`，传已核验的 Word 任务号或 WPS 转换任务号。预览后可选图并绑定源文稿摘要。导出的 `export_id` 可用于下方归档。原图中可能包含标识或示意图，需按正文核对图题、单位与工况。详见[原图与光伏表格核对](docs/verification-0.10.md)。
+
 给 MCP 客户端一组已经完成的任务号。调用 `native_delivery` 预览，核对来源和数量后将预览返回的 `plan_sha256` 填入 `expected_plan_sha256`，带上 `execute=true` 执行。可用上一轮的报告、WPS 转换、CAD 导出及图表，无须再打开中望。使用 `native_delivery_check` 核对本机归档或收到的 ZIP。接收方没有 MCP 时，可把成果 ZIP 拖到 `06-verify.cmd`，只需要 Python。
 
 [查看任务号选择、调用示例与验收范围](docs/delivery.md)。原生文件可能带有本机路径和工程信息。工具只在本机复制与校验，不会上传。分享连接器时请发送仓库源码，勿发送已安装目录或未经检查的工程包。
@@ -34,21 +37,21 @@
 ### 当前短板
 
 - 13 个模块的覆盖深度不同。SUN、DALI、VENT、CEEB、SEDU 的原生 Word 仍缺可复查样本。仅 BECH 的逐时 Excel 已完成原生导出实测。
-- BPV 的精算、经济分析和报告分步取得真实成果。本版合并的连续流程仍需在新授权会话中复测。SPON 的雨量资料依赖项目地点，缺资料时保留提示。
+- BPV 连续流程已用一份北京样图通过，整图选取和经济参数仍需按项目核对。SPON 空白资料会列出缺项，`sponge_overview` 的补填和回读已用模拟控件测试，尚待有完整资料的空白工程实测。
 - 进程、配置、图纸与插件心跳能降低误派风险。宿主忙、未知模态框、版本差异或第三方桌面工具将窗口误标为 Codex 时仍可能需要人工核对。当前未验证 13 个模块全部无人值守。
 - 成果扫描能识别 Office、PDF、CAD、图像与数据文件。文件格式、摘要和命令回执只证明对应步骤。模拟工况、收敛性、模型质量与规范符合性仍需专业复核。
 
 ### 优先路线
 
 1. 补齐剩余报告的可复算样例，逐一记录原生参数回读、计算状态、数据与报告之间的对应关系。
-2. 继续验证 BPV 连续流程及 DXF 中望重读，补测多地点、不同授权和不同补丁版本的失败恢复。
+2. 复查 CEEB 参照建筑总碳排放输出停滞、SPON 空白资料补填和 DXF 中望重读，补测多地点与补丁版本。
 3. 扩充原生表格和图像的单位、时间、场景一致性检查，增加跨机器安装回归。
 
 ## 原生参数窗口
 
 目前适配简体中文 2025 OEM 的 14 个窗口。使用 Windows 上对应进程的 CAD 接口和指定控件，不移动鼠标，不使用剪贴板。窗口仍会弹出，可能短暂抢焦点。请只使用可信的工作副本。遇到登录或安全确认，保留原设置，按软件提示操作。不要把账号或口令交给工具。
 
-1. 每个算例单放在 `cases/模块/` 下的子目录。调用 `native_prepare` 传 module、drawing 和 execute=true。若返回 waiting_login，在软件中登录后再次调用。它尝试打开空白实例里的副本，已有工程与目标不一致时停止。按需加载本版 GBSParameters.dll 及已安装的业务组件。升级请重新运行 01-setup.cmd。
+1. 每个算例单放在 `cases/模块/` 下的子目录。调用 `native_prepare` 传 module、drawing 和 execute=true。若返回 waiting_login，在软件中登录后再次调用。它尝试打开空白实例里的副本，已有工程与目标不一致时停止。按需加载本版 GBSParameters.dll 及已安装的业务组件。上一份报告结束后，可用 `after_report` 在同一宿主加开另一份工作副本并保留旧标签。升级请重新运行 01-setup.cmd。
 2. 调用 `native_parameters`，drawing 为模块目录内的相对路径。先用 mode=read 和 values={} 取得 before。mode=test 写值、读回、取消、重开核对。mode=preview 只校验参数和路径。没有授权全局改动时，优先 test。
 3. 正式写入时，expected 必须含每个改动字段的现值。字符串格式应与回读一致。apply 确认后重开核对。roundtrip 先记录原值，确认并复核新值后再恢复和核对。恢复仅覆盖所改字段，发现并发修改会保留现场。配置可能跨图共享，回读一致不保证二进制文件逐字节不变，也不保证进程中断后自动恢复。
 4. 这些操作独立于 `native_run` 的计划参数。不要同时向同一个 CAD 下发两条命令。记录在 `studies/<run>/parameters.json`，含本地路径和业务字段，请勿公开。失败先读记录和软件提示，特别是确认后未收到回执时，切勿直接重发。
@@ -92,7 +95,7 @@
 2. 先预览 `native_run`，核对后传 execute=true。launch=true 才允许尝试启动厂商程序。客户端保持连接并轮询 `workflow_status(run)`。登录请在软件内完成。后台最多等 5 分钟，尝试匹配 OEM 路径、模块进程、COM 窗口和副本，仅在空白未编辑窗口尝试打开副本。若已绑定正确副本，直接用现有会话。连接器不会关闭已有工程、自动接受安全提示或改启动脚本。
 3. 自动 PING 成功后按清单逐条派发。只在收到上一条结束事件且同一会话恢复就绪后继续。只给空列表会做连接测试。请只串联已确认同步完成的命令，异步求解需先看到新结果再请求后续命令。parameters 是计划记录，不能证明已写入软件。缺少的实测设置须标为未核实。
 4. 原生参数窗口使用 `native_parameters`。先 `mode=read`，再用 `mode=test` 做回读和取消。正式 `apply` 或 `roundtrip` 必须把每个待改字段的现值放进 `expected`。roundtrip 会在复核后恢复原值。
-5. 原生报告用 `native_report` 预览和执行，客户端保持连接并轮询 `native_report_status`。PHES 需 `calculate=true`，ITES 可选联合计算，BECH 支持 Word 和逐时 Excel。BPV 联合计算为实验功能。按本次产生的文稿、标题或逐时数据验收。用 `native_pdf_export` 将核验的 Word 转为 PDF。`native_artifact_scan` 的 `kinds` 可选 office、pdf、cad、image、data 或 all。扫描及 PDF 导出的延迟文件由 `native_artifact_collect` 复查。见[调用示例](docs/verification-0.8.md)。
+5. 原生报告用 `native_report` 预览和执行，客户端保持连接并轮询 `native_report_status`。PHES 需 `calculate=true`，ITES 可选联合计算，BECH 支持 Word 和逐时 Excel。BPV 联合计算已在单个样例验证，仍属实验功能。按本次产生的文稿、标题或逐时数据验收。用 `native_pdf_export` 将核验的 Word 转为 PDF。`native_artifact_scan` 的 `kinds` 可选 office、pdf、cad、image、data 或 all。扫描及 PDF 导出的延迟文件由 `native_artifact_collect` 复查。见[调用示例](docs/verification-0.8.md)。
 6. 每次查看 `workflow_status` 的 state、latest、history、remaining 和 note。命令迟滞时核对后台求解或选区。任务延迟和命令结束都不能证明求解成功。`workflow_stop` 停止后续派发，保留在途计算。中断、取消、超时和未知命令均不自动重试。CAD 工作流按安装目录单任务运行，期间请勿另用 cad_action 派发。
 7. 末条命令后等待同目录新文件，稳定后存入 studies/编号/reports。files_captured 表示已取到候选文件。若导出较迟，用 `native_collect` 重新扫描。CSV 用 `report_table` 先查列名，再指定列和单位，必要时传依据、比较符与同单位限值，只统计命中条数。PDF、Word、Excel 只归档，不推定其内容。图片用 `native_artifacts` 和 `native_board` 排版。计算日志和导出文件须保留，哈希只核对文件一致性。
 
@@ -150,7 +153,7 @@
 - 如果电脑操作层拒绝操作该窗口，先使用已有的独立 ZWCAD 窗口完成一次 `NETLOAD` 与绑定。常规命令经插件通信。参数工具另用 CAD COM、进程和控件校验，不依赖鼠标点击。
 - 如果 `NETLOAD` 弹出文件选择框并一直等待，先按 `Esc` 取消当前命令，确认没有另一个模态窗口遮挡，再重新执行。不要关闭或放宽系统安全设置来绕过加载限制。
 
-## 45 个工具
+## 46 个工具
 
 | 工具 | 用法 |
 | --- | --- |
@@ -162,8 +165,9 @@
 | native_wind_status | 复核 VENT 输入、网格、U/p 与日志，可输出残差、水平截面 CSV、风速与运动压力对比图 |
 | native_wind_recover | 队列零网格时在隔离副本复跑单个工况，支持提高迭代上限的独立对照 |
 | native_report | 运行固定的原生报告命令，默认预览。核验本次新建的 Word 或 Excel 文稿 |
+| native_report_images | 从已核验 Word 正文按首次引用顺序提取 PNG、JPEG、BMP 原始文件，支持预览、尺寸和序号筛选 |
 | native_annual_load | 复核 BECH 全年逐时表，输出月表、逐时数据和冷热负荷图 |
-| native_pv_yield | 交叉核对 BPV 逐时数据、月总量和首年衰减，按需输出图表 |
+| native_pv_yield | 交叉核对 BPV 逐时数据、首年衰减、Word 月表和逐年表，按需输出图表和 CSV |
 | native_report_status | 查询原生报告步骤、状态和文件摘要，不重发命令 |
 | native_artifact_scan | 扫描或执行模块白名单命令，核验 CAD、PDF、图片和数据文件 |
 | native_artifact_collect | 按任务号复查迟到的成果或 PDF，保留原回执，不重发 |

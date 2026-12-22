@@ -11,6 +11,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 import bridge as b
+import cad_binding
 import handoff as h
 import vent_native
 from suite_profiles import SETTINGS, TITLES, PROFILES, ROW_LABELS
@@ -172,8 +173,7 @@ def dialog_handle(name, drawing):
         root = g.GetAncestor(hwnd, 3)
         if not root or root == hwnd or proc.GetWindowThreadProcessId(root)[1] != pid:
             return
-        title = g.GetWindowText(root)
-        if not re.search(r"\[" + re.escape(str(path)) + r"\*?\]$", title, re.I):
+        if not cad_binding.matches(module, path, pid, root):
             return
         if g.IsWindowEnabled(root) or not g.IsWindowEnabled(hwnd):
             return
@@ -352,12 +352,12 @@ def _active_document(module, path):
     return app.ActiveDocument
 
 
-def _shx_dialog(pid, hwnd, blank_title):
+def _shx_dialog(pid, hwnd, blank_child, previous=None):
     """Allow a single exact OEM missing-font prompt during our own Documents.Open."""
     import win32gui as g
     import win32process as wp
     if (not g.IsWindow(hwnd) or wp.GetWindowThreadProcessId(hwnd)[1] != pid
-            or g.IsWindowEnabled(hwnd) or g.GetWindowText(hwnd) != blank_title):
+            or g.IsWindowEnabled(hwnd) or not cad_binding.opening_from(pid, hwnd, blank_child, previous)):
         return
     found = []
     def check(w, _):
@@ -379,26 +379,43 @@ def _shx_dialog(pid, hwnd, blank_title):
         return w
 
 
-def _open_copy(app, path, ignore_missing_shx, warnings):
-    if not ignore_missing_shx:
-        app.Documents.Open(str(path))
-        return
+def _ignore_once(pid, hwnd, blank_child, window, stop, previous=None):
+    """Revalidate the exact message and leave the remember-choice checkbox off."""
+    import win32gui as g
+    if (window and _shx_dialog(pid, hwnd, blank_child, previous) == window
+            and not stop.is_set()):
+        g.PostMessage(window, WM_COMMAND, 2, g.GetDlgItem(window, 2))
+        return True
+    return False
+
+
+def _open_copy(app, path, ignore_missing_shx, warnings, previous=None):
     import threading
     import win32gui as g
     import win32process as wp
     stop = threading.Event()
     hwnd = int(app.HWND)
     pid = wp.GetWindowThreadProcessId(hwnd)[1]
-    blank_title = g.GetWindowText(hwnd)
-    if not blank_title.endswith("[Drawing1.dwg]") or not g.IsWindowEnabled(hwnd):
-        raise ValueError("空白文档状态已改变，未打开图纸")
+    current = app.ActiveDocument
+    child = int(current.HWND)
+    if previous is None:
+        if (current.Name != "Drawing1.dwg" or current.FullName or app.Documents.Count != 1
+                or current.GetVariable("DBMOD")):
+            raise ValueError("空白文档状态已改变，未打开图纸")
+    elif Path(current.FullName) != previous or current.GetVariable("SDI") != 0:
+        raise ValueError("前一个文档已改变或宿主处于单文档模式，停止打开")
+    if (current.GetVariable("CMDACTIVE") or not cad_binding.opening_from(pid, hwnd, child, previous)
+            or not g.IsWindowEnabled(hwnd)):
+        raise ValueError("无法确认打开前的活动窗口，未打开图纸")
+    if not ignore_missing_shx:
+        app.Documents.Open(str(path))
+        return
 
     def watch():
         while not stop.wait(.2):
             try:
-                w = _shx_dialog(pid, hwnd, blank_title)
-                if w and _shx_dialog(pid, hwnd, blank_title) == w and not stop.is_set():
-                    g.PostMessage(w, WM_COMMAND, 2, g.GetDlgItem(w, 2))
+                w = _shx_dialog(pid, hwnd, child, previous)
+                if _ignore_once(pid, hwnd, child, w, stop, previous):
                     warnings.append("missing_shx")
                     return
             except Exception:
@@ -463,6 +480,7 @@ for mod,(fields,captions) in PROFILES.items():
 def capabilities(module):
     """Describe the installed menu and adapter contract, not this machine's simulation status."""
     from suite_profiles import REPORTS
+    from sponge_profile import FIELDS as SPONGE_FIELDS
     m = b.module(module)
     actions = b.CAT[m]["actions"]
     dialogs = []
@@ -487,13 +505,62 @@ def capabilities(module):
                             calculate_menu_detected=bool(calculate and calculate in actions),
                             calculate_experimental=m=="BPV",
                             requires_weather_site_for_calculation=m=="BPV",
+                            continuous_bpv_sample=m=="BPV",
+                            sponge_overview={k: caption for k, (_, caption) in SPONGE_FIELDS.items()}
+                            if m == "SPON" else {},
+                            report_image_formats=["png", "jpeg", "bmp"],
                             formats=formats, sample_exports=formats if sampled else [],
                             pdf_via="WPS" if sampled else None,
                             evidence="sample_export" if sampled else "not_yet_verified"),
                 note="sample_exports 为示例实测记录。当前副本请用 native_doctor 与具体任务的回执核验。")
 
 
-def prepare(module, drawing, execute=False, ignore_missing_shx=False):
+def prior_report(module, path, after_report):
+    """Switch only from a completed or stopped local report on a different case."""
+    import native_tasks as tasks
+
+    r = tasks.read_state(ROOT, after_report, "report.json")
+    if (r.get("module") != module or r.get("state") not in ("exported", "blocked")
+            or not r.get("ended") or not r.get("host")):
+        raise ValueError("上一报告任务未结束、无宿主记录或模块不一致")
+    previous = h.case_path(module, r["drawing"])
+    if previous.parent == path.parent or previous.name.casefold() == path.name.casefold():
+        raise ValueError("下一份样图需要不同的目录和图名")
+    if h.digest(previous) != r.get("drawing_sha256"):
+        raise ValueError("上一任务的工作图已经改变，未打开下一份图纸")
+    return r, previous
+
+
+def open_following(module, path, after_report, expected_hash, ignore_missing_shx, notices):
+    """Add a new tab without closing, saving, or modifying the previous document."""
+    import native_tasks as tasks
+
+    r, previous = prior_report(module, path, after_report)
+    doc = tasks.idle_document(r["host"], module, previous)
+    app = doc.Application
+    with cad_binding.bound(module, previous, doc):
+        existing = {int(d.HWND): str(d.FullName) for d in app.Documents}
+        if (int(doc.HWND) not in existing or current_name_conflict(existing, path)
+                or len(existing) != app.Documents.Count or doc.GetVariable("SDI") != 0):
+            raise ValueError("同名图纸已打开或宿主不支持多文档，已停止")
+        if h.digest(path) != expected_hash or h.digest(previous) != r["drawing_sha256"]:
+            raise ValueError("图纸发生变化，已停止")
+        if doc.GetVariable("DBMOD"):
+            notices.append("previous_modified")
+        _open_copy(app, path, ignore_missing_shx, notices, previous)
+    tasks.same_host(r["host"], module)
+    current = {int(d.HWND): str(d.FullName) for d in app.Documents}
+    if (len(current) != len(existing) + 1 or not existing.items() <= current.items()
+            or int(app.ActiveDocument.HWND) in existing or Path(app.ActiveDocument.FullName) != path):
+        raise ValueError("未确认同一宿主新增正确图纸，保留窗口，不重新打开")
+    tasks.idle_document(r["host"], module, path)
+
+
+def current_name_conflict(existing, path):
+    return any(Path(p).name.casefold() == path.name.casefold() for p in existing.values())
+
+
+def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_report=""):
     import native_tasks
     import subprocess
     import sys
@@ -503,12 +570,23 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False):
         raise ValueError("没有适配该模块")
     path = h.case_path(module, drawing)
     profile = dict(module=module, drawing=str(path), native_verified=False, ignore_missing_shx=ignore_missing_shx)
+    previous = path
+    if after_report:
+        r, previous = prior_report(module, path, after_report)
+        profile.update(after_report=after_report, open_mode="new_tab", drawing_sha256=h.digest(path))
     if not execute:
         return dict(**profile, state="preview")
     with native_tasks.cad_lock(ROOT):
         from cad_runtime import doctor, launch, HINTS
-        check = doctor(module, str(path))["modules"][0]
+        check = doctor(module, str(previous))["modules"][0]
         state = check["state"]
+        if after_report:
+            if state not in ("ready", "loaded"):
+                return dict(**profile, state=state, reason=HINTS[state])
+            try:
+                native_tasks.same_host(r["host"], module)
+            except (ValueError, OSError):
+                return dict(**profile, state="blocked", reason="上一报告宿主已改变，未打开图纸")
         if state == "not_running":
             method = launch(module)
             return dict(**profile, state="starting", launch_method=method,
@@ -520,7 +598,8 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False):
         try:
             p = subprocess.run(
                 [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "prepare", module, str(path),
-                 "ignore_missing_shx" if ignore_missing_shx else "require_fonts"],
+                 "ignore_missing_shx" if ignore_missing_shx else "require_fonts",
+                 *([after_report, profile["drawing_sha256"]] if after_report else [])],
                 cwd=b.BASE,
                 creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=45,
@@ -530,6 +609,8 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False):
                 warnings = []
                 if "missing_shx" in p.stdout.decode("utf8", "replace").splitlines():
                     warnings.append("本次忽略了缺失的 SHX。部分文字或符号可能不显示，出图前请补齐字体。")
+                if "previous_modified" in p.stdout.decode("utf8", "replace").splitlines():
+                    warnings.append("前一张测试图被中望标记为有改动，已保留原标签页，未保存或关闭。")
                 return dict(**profile, state="ready", warnings=warnings)
             return dict(
                 **profile,
@@ -584,13 +665,18 @@ def worker(path, dialog):
 
 
 def open_read(name, path, values, action, expected, submit=False):
-    import subprocess
-    import sys
-
     module = MODULES[name]
     doc = document(module, path)
     if doc.GetVariable("CMDACTIVE"):
         raise ValueError("已有活动命令，保留现场")
+    with cad_binding.bound(module, path, doc):
+        return _read_bound(doc, name, path, values, action, expected, submit)
+
+
+def _read_bound(doc, name, path, values, action, expected, submit):
+    import subprocess
+    import sys
+
     # The app can block the COM caller until the modal dialog closes.
     with subprocess.Popen(
         [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), name, str(path)],
@@ -879,8 +965,15 @@ if __name__ == "__main__":
     elif key == "prepare":
         try:
             notices = []
-            attach(sys.argv[2], h.case_path(sys.argv[2], sys.argv[3]),
-                   sys.argv[4:] == ["ignore_missing_shx"], notices)
+            module = b.module(sys.argv[2])
+            path = h.case_path(module, sys.argv[3])
+            ignore = sys.argv[4] == "ignore_missing_shx"
+            if len(sys.argv) == 7:
+                open_following(module, path, sys.argv[5], sys.argv[6], ignore, notices)
+            elif len(sys.argv) == 5:
+                attach(module, path, ignore, notices)
+            else:
+                raise ValueError("打开参数异常，未打开图纸")
             for notice in notices:
                 print(notice)
         except ValueError as e:

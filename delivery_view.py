@@ -28,6 +28,14 @@ article p{font-size:14px;margin:8px 0 15px}
 .preview{display:grid;gap:14px;margin:19px 0}
 .preview img{display:block;width:100%;height:auto;background:var(--paper);border:1px solid #dce2de}
 .preview figure{margin:0}figcaption{font-size:14px;color:var(--muted);margin-top:4px}
+#pictures .cards{display:block}details{border-top:1px solid var(--rule)}
+summary{padding:16px 0;color:var(--ink);cursor:pointer;font-weight:600}
+summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+summary:hover{color:#a34323}summary small{margin-left:16px;font-weight:400}
+#pictures .preview{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}
+#pictures img{background:white;object-fit:contain;aspect-ratio:3/2}
+#pictures figure{break-inside:avoid}#pictures figcaption{font-size:13px}
+#pictures p{font-size:14px;margin-bottom:14px}
 .links{font-size:14px;gap:7px 15px}.links a{display:inline-block}
 table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:13px 10px;border-bottom:1px solid var(--rule);
 text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-size:14px;background:#e7eee9}
@@ -73,12 +81,16 @@ def links(entry):
 def render(data):
     stats = summary(data["entries"])
     title = escape(data["title"])
-    groups = {"docs": ("报告与转换件", []), "plots": ("数据重绘与源表", []), "files": ("图纸与候选文件", [])}
+    groups = {"docs": ("报告与转换件", []), "plots": ("数据重绘与源表", []),
+              "pictures": ("报告正文原图", []), "files": ("图纸与候选文件", [])}
     for entry in data["entries"]:
         name = entry["category"]
-        bucket = (
-            "docs" if name in ("原生报告", "WPS 转换") else ("plots" if name.endswith("重绘") else "files")
-        )
+        if name == "报告原图":
+            bucket = "pictures"
+        elif name in ("原生报告", "WPS 转换"):
+            bucket = "docs"
+        else:
+            bucket = "plots" if name.endswith("重绘") else "files"
         groups[bucket][1].append(entry)
     nav = []
     sections = []
@@ -87,6 +99,9 @@ def render(data):
             continue
         nav.append(f'<a href="#{anchor}">{headline}</a>')
         parts = [f'<section id="{anchor}"><h2>{headline}</h2>']
+        if anchor == "pictures":
+            count = sum(len(e["files"]) for e in entries)
+            parts.append(f"<p>共 {count} 张。展开模块后，点图查看原尺寸。序号按正文图片首次引用排列，可能含标识和示意图。</p>")
         if anchor == "docs":
             parts.append(
                 "<table><thead><tr><th>模块与任务</th><th>文稿来源</th><th>打开文件</th></tr></thead><tbody>"
@@ -107,10 +122,15 @@ def render(data):
                 for image in images:
                     file = image["file"]
                     caption = escape(image["label"])
+                    if anchor == "pictures":
+                        caption += f'　{image["width"]} × {image["height"]} · {image["image_format"]}'
                     figs.append(
                         f'<figure><a href="{file}"><img loading="lazy" width="{image["width"]}" height="{image["height"]}" src="{file}" alt="{caption}"></a><figcaption>{caption}</figcaption></figure>'
                     )
                 preview = '<div class="preview">' + "".join(figs) + "</div>"
+            if anchor == "pictures":
+                parts.append(f'<details><summary>{badge}{len(images)} 张{rid}</summary><p>{desc}</p>{preview}</details>')
+                continue
             parts.append(
                 f'<article><div class="head"><h3>{badge}{escape(entry["category"])}</h3>{rid}</div><p>{desc}</p>{preview}{links(entry)}</article>'
             )

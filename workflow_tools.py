@@ -145,16 +145,23 @@ def register(server):
         return vent_native.recover(run,case,execute,iteration_cap)
 
     @server.tool()
-    def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False)->dict:
-        """通过已核对的厂商快捷方式启动模块。就绪后再次调用，仅在空白会话打开目标副本。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
+    def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False,after_report:str="")->dict:
+        """启动后在空白会话打开目标副本。传 after_report 须为同模块已结束的原生报告任务号，仅在同一宿主及上一工作图仍活跃时加开不同目录、不同名的副本，保留旧标签。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
         import native_params
-        return native_params.prepare(module,drawing,execute,ignore_missing_shx)
+        return native_params.prepare(module,drawing,execute,ignore_missing_shx,after_report)
 
     @server.tool()
     def native_artifact_scan(module:str,drawing:str,kinds:str="all",command:str="",execute:bool=False,timeout_s:int=300)->dict:
         """扫描或执行白名单原生命令并核验 CAD、PDF、图片及数据成果。默认预览，不接收任意路径或任意命令。"""
         import artifact_tools
         return artifact_tools.start(module,drawing,kinds,command,execute,timeout_s)
+
+    @server.tool()
+    def native_report_images(run:str,numbers:list[int]|None=None,min_side_px:int=0,
+                             expected_word_sha256:str="",execute:bool=False)->dict:
+        """预览或按原字节提取已核验 Word 正文内嵌 PNG、JPEG、BMP。run 是原生文稿或 WPS 转换任务号。可按序号或短边像素过滤。报告原图可用 export_id 一同交付。"""
+        from report_images import export
+        return export(run,numbers,min_side_px,expected_word_sha256,execute)
 
     @server.tool()
     def native_pdf_export(module:str,drawing:str,execute:bool=False,report_run:str="")->dict:
@@ -176,10 +183,11 @@ def register(server):
 
     @server.tool()
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
-                      report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False)->dict:
-        """异步请求原生报告。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 新算为实验功能，需空白结果目录与 weather_site。经济效益极低时默认停止，如确需保留警告出报告则显式传 export_despite_pv_warning。"""
+                      report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False,
+                      sponge_overview:dict[str,str]|None=None)->dict:
+        """异步请求原生报告。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
         import native_report as reports
-        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning)
+        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview)
 
     @server.tool()
     def native_annual_load(drawing:str,filename:str="",report_run:str="",export_csv:bool=False,export_board:bool=False)->dict:
@@ -189,7 +197,7 @@ def register(server):
 
     @server.tool()
     def native_pv_yield(drawing:str,report_run:str="",export_csv:bool=False,export_board:bool=False)->dict:
-        """核对 BPV 同名目录的逐时发电、月总量和衰减。可与同一图纸的已核验 Word 任务交叉检查，另出图和 CSV。无需重新计算。"""
+        """核对 BPV 逐时发电、月总量和衰减。传 report_run 可与已核验 Word 的容量、月表和两张逐年表交叉检查。export_csv 可另存逐时、逐月及已对照的明细表。无需重新计算。"""
         import native_pv
         return native_pv.yield_summary(drawing,report_run,export_csv,export_board)
 

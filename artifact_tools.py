@@ -53,6 +53,26 @@ def signature(p):
     return stat.st_size, stat.st_mtime_ns
 
 
+def raster(source, expected):
+    """Use the same pixel limits and actual decoding for disk and embedded pictures."""
+    import io
+    from PIL import Image
+
+    def open_picture():
+        handle = io.BytesIO(source) if isinstance(source, bytes) else source
+        return Image.open(handle, formats=[expected])
+
+    with open_picture() as im:
+        if im.width * im.height > 40_000_000:
+            raise ValueError("图片像素过多")
+        if getattr(im, "n_frames", 1) != 1:
+            raise ValueError("仅支持单帧图片")
+        im.verify()
+    with open_picture() as im:
+        im.load()
+        return dict(width=im.width, height=im.height, image_format=im.format)
+
+
 def validate_file(path, module=""):
     path = Path(path)
     if path.resolve() != path or not path.is_file():
@@ -117,8 +137,6 @@ def validate_file(path, module=""):
             if b"SECTION" not in head.upper():
                 raise ValueError("DXF 未找到 SECTION")
         elif ext in (".png", ".jpg", ".jpeg", ".bmp"):
-            from PIL import Image
-
             expected = {".jpg": "JPEG", ".jpeg": "JPEG", ".bmp": "BMP", ".png": "PNG"}[ext]
             # OEM BPV 2025 writes a BMP with this exact JPEG name. Keep the original bytes.
             if (
@@ -134,13 +152,7 @@ def validate_file(path, module=""):
                     extension_mismatch=True,
                     warning="原生文件扩展名是 .jpg，实际编码为 BMP。请保留原件，按 BMP 读取。",
                 )
-            with Image.open(path, formats=[expected]) as im:
-                if im.width * im.height > 40_000_000:
-                    raise ValueError("图片像素过多")
-                im.verify()
-            with Image.open(path, formats=[expected]) as im:
-                im.load()
-                meta.update(width=im.width, height=im.height, image_format=im.format)
+            meta.update(raster(path, expected))
             level = "decoded"
         elif ext == ".wmf":
             if head[:4] not in (b"\xd7\xcd\xc6\x9a", b"\x01\x00\x00\x00", b"\x01\x00\x09\x00"):

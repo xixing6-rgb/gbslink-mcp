@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 from defusedxml import ElementTree as ET
 import native_params as n
+import cad_binding
 import native_tasks as tasks
 import native_excel as excel
 from suite_profiles import REPORTS
@@ -61,13 +62,20 @@ def verify(file, module, settings=None):
         marker = next((k for k in MARKERS[module] if k in text), None)
         if not marker or len(text) < 100:
             raise ValueError("没有找到足够正文或模块标题")
+        extra = {}
         if module == "BPV":
             from native_pv import report_match
+            from pv_tables import compare
 
             if any(k not in text for k in ("经济效益分析", "减排效益分析", "年总发电量", "首年发电量")):
                 raise ValueError("光伏报告缺少发电或经济效益章节")
             if settings and settings.get("capacity_kwp"):
                 report_match(text, settings)
+                if "monthly" in settings:
+                    compared = compare(root, settings)
+                    extra.update({k: compared[k] for k in (
+                        "word_months_checked", "word_years_checked", "word_tables_match"
+                    )})
         if module == "SPON":
             if any(k not in text for k in ("工程概况", "设计依据", "年径流总量控制率")):
                 raise ValueError("海绵专篇缺少必要章节或指标")
@@ -82,6 +90,7 @@ def verify(file, module, settings=None):
             characters=len(text),
             images=images,
             marker=marker,
+            **extra,
         )
 
 
@@ -181,7 +190,7 @@ def form(m, path):
             or win32process.GetWindowThreadProcessId(parent)[1] != pid
         ):
             return
-        if not re.search(r"\[" + re.escape(str(path)) + r"\*?\]$", g.GetWindowText(parent), re.I):
+        if not cad_binding.matches(m, path, pid, parent):
             return
         forms.append((w, g.GetWindowText(w)))
 
@@ -262,22 +271,37 @@ def step(m, path, seen, record=None):
         button(2, "退出")
         button(1035, "保存")
         button(1110, "示意图")
-        fields = []
-        for i in range(1098, 1104):
-            edit = control(i, "Edit")
-            if g.GetWindowLong(edit, -16) & 0x20:
-                raise ValueError("工程概况字段异常")
-            fields.append(n.read_text(edit).strip())
-        area, green = fields[3:5]
+        import sponge_profile as sponge
+
+        edits = {key: control(i, "Edit") for key, (i, _) in sponge.FIELDS.items()}
         zone = n.read_text(control(1108, "ComboBox")).strip()
-        if (
-            not all(fields)
-            or not zone
-            or not all(re.fullmatch(r"\d{1,10}(?:\.\d{1,5})?", v) for v in (area, green))
-            or float(area) <= 0
-            or not 0 <= float(green) <= 100
-        ):
-            raise ValueError("工程概况不完整，拒绝自行填入面积、绿地率或设计依据")
+
+        def guard():
+            if (form(m, path) != (w, title) or n.read_text(control(1108, "ComboBox")).strip() != zone
+                    or any(control(sponge.FIELDS[k][0], "Edit") != c or g.GetWindowLong(c, -16) & 0x20
+                           for k, c in edits.items())):
+                raise ValueError("海绵专篇当前图纸或工程概况字段变化")
+            button(1013, "生成专篇")
+            button(2, "退出")
+
+        overview = record.get("sponge_overview", {})
+        if overview:
+            captions = set()
+
+            def add_labels(c, _):
+                if g.IsWindowVisible(c) and g.GetClassName(c) == "Static":
+                    captions.add(n.read_text(c).strip())
+
+            g.EnumChildWindows(w, add_labels, None)
+            if not {v[1] for v in sponge.FIELDS.values()} <= captions:
+                raise ValueError("海绵专篇字段标题与支持版本不符，未填写")
+        try:
+            fields = sponge.fill(edits, guard, overview, zone, record)
+        except ValueError:
+            if record.get("missing_inputs") and not record.get("overview_filled"):
+                record["empty_form_exit_requested"] = sponge.leave_empty(w, edits, guard)
+            raise
+        area, green = fields["floor_area_m2"], fields["green_percent"]
         options = ["下沉式绿地", "雨水花园", "生态植草沟", "透水铺装", "绿色屋顶", "雨水调蓄池", "截留设施"]
         selected = [s for i, s in enumerate(options, 1133) if n.api(button(i, s), 240) == 1]
         record["settings"] = dict(floor_area_m2=area, green_percent=green, zone=zone, measures=selected)
@@ -393,6 +417,14 @@ def fresh(path, fmt):
 
 
 def run_work(out, r):
+    m = r["module"]
+    path = h.case_path(m, r["drawing"])
+    doc = tasks.idle_document(r["host"], m, path)
+    with cad_binding.bound(m, path, doc):
+        return _run_bound(out, r)
+
+
+def _run_bound(out, r):
     import shutil
 
     m = r["module"]
@@ -402,6 +434,7 @@ def run_work(out, r):
     host = r["host"]
     tasks.same_host(host, m)
     r.update(state="dispatching", steps=[])
+    verification_settings = None
 
     def save():
         r["updated"] = time.time()
@@ -418,6 +451,7 @@ def run_work(out, r):
             if r.get("pv_sources") and totals["sources"] != r["pv_sources"]:
                 raise ValueError("光伏数据文件与本次计算不符")
             r["pv_sources"] = totals["sources"]
+            verification_settings = totals
             r["settings"] = {
                 k: totals[k] for k in ("weather_site", "capacity_kwp", "first_year_mwh", "modules")
             }
@@ -477,6 +511,7 @@ def run_work(out, r):
                 next_probe = now + 2
                 new = fresh(path, r["format"]) - old
                 evidence = None
+                settings = verification_settings or r.get("settings")
                 if len(new) > 1:
                     raise ValueError("检测到多份新文稿，无法确定来源")
                 if new:
@@ -488,7 +523,7 @@ def run_work(out, r):
                         last_new = sig
                         continue
                     try:
-                        original = verify(src, m, r.get("settings"))
+                        original = verify(src, m, settings)
                     except (OSError, zipfile.BadZipFile, ValueError):
                         r["last_check"] = "新文件未通过正文或时序核验"
                         continue
@@ -496,13 +531,15 @@ def run_work(out, r):
                     if dest.exists():
                         raise ValueError("目标文件已存在")
                     shutil.copyfile(src, dest)
-                    evidence = verify(dest, m, r.get("settings"))
+                    evidence = verify(dest, m, settings)
                     if original["sha256"] != evidence["sha256"] or h.digest(src) != evidence["sha256"]:
                         raise ValueError("文稿仍有变化，保留副本供检查")
                 else:
-                    evidence = capture(m, prior, out, r["format"], r.get("settings"))
+                    evidence = capture(m, prior, out, r["format"], settings)
                 if evidence:
                     tasks.same_host(host, m)
+                    if h.digest(path) != r["drawing_sha256"]:
+                        raise ValueError("报告期间工作图文件发生变化，未确认文稿归属")
                     if m == "BPV" and r.get("pv_sources"):
                         if pv.read_results(path, True)[0]["sources"] != r["pv_sources"]:
                             raise ValueError("光伏文件在报告导出过程中已改变")
@@ -550,8 +587,12 @@ def start(
     report_format="auto",
     weather_site="",
     export_despite_pv_warning=False,
+    sponge_overview=None,
 ):
+    import sponge_profile
+
     m = b.module(module)
+    overview = sponge_profile.validate(m, {} if sponge_overview is None else sponge_overview)
     path = h.case_path(m, drawing)
     if export_despite_pv_warning and m != "BPV":
         raise ValueError("经济效益警告只适用于 BPV")
@@ -579,6 +620,9 @@ def start(
         weather_site=h.clean(weather_site) if weather_site else "",
         timeout_s=5400 if m == "BECH" and fmt == "excel" else (1200 if calculate else 480),
     )
+    if m == "SPON":
+        r["sponge_overview"] = overview
+        r["overview_fields"] = {k: t for k, (_, t) in sponge_profile.FIELDS.items()}
     if m == "BPV" and calculate:
         r.update(
             timeout_s=4200,

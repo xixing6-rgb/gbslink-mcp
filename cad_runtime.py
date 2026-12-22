@@ -12,6 +12,7 @@ from pathlib import Path
 import psutil
 
 import bridge as b
+import cad_binding
 from host_identity import installed_shortcuts, scan_cad
 from suite_profiles import REPORTS
 
@@ -152,6 +153,8 @@ def window_state(pid, path=None):
         title = gui.GetWindowText(w)
         if cls.startswith("Afx:") and gui.GetAncestor(w, 3) == w:
             info["main_hwnd"] = w
+            if gui.IsIconic(w) and cad_binding.abbreviated(title):
+                info["minimized_caption"] = True
             if path:
                 label = re.search(r"\[([^\]]+?)\*?\]$", title)
                 if label and "~" not in label[1] and Path(label[1]).is_absolute():
@@ -258,6 +261,15 @@ def describe(m, ids, path, sessions, identity):
     )
 
 
+def report_stage(m, code, prompt):
+    """Only recognize known status text. Never return model data or raw command prompts."""
+    if m == "CEEB" and code == "LJ_BSBB" and re.fullmatch(
+        r'正在输出"参照建筑建筑总碳排放kgCO2_m2_a"，请稍候\.\.\.\s+[+-]?[0-9]{1,12}\.[0-9]{2}',
+        prompt.strip(),
+    ):
+        return "ceeb_reference_carbon"
+
+
 def busy_probe(m, path, row):
     """Return only a known menu code or a generic busy flag, never the command line."""
     import json
@@ -274,11 +286,28 @@ def busy_probe(m, path, row):
         if result.returncode:
             raise ValueError("no connection")
         status = json.loads(result.stdout.decode("utf-8"))
+        if (
+            not isinstance(status, dict)
+            or type(status.get("idle")) is not bool
+            or "menu" not in status
+            or (status["menu"] is not None and (
+                not isinstance(status["menu"], str) or status["menu"] not in b.CAT[m]["actions"]
+            ))
+        ):
+            raise ValueError("invalid CAD response")
+        row["cad_drawing_match"] = True
         row["cad_command"] = status["menu"]
         row["cad_idle"] = status["idle"]
         if not status["idle"]:
             row["state"] = "busy"
             row["next_step"] = HINTS["busy"]
+            if (m == "CEEB" and status["menu"] == "LJ_BSBB"
+                    and status.get("stage") == "ceeb_reference_carbon"):
+                row["cad_stage"] = status["stage"]
+                row["next_step"] = (
+                    "碳排专篇停留在参照建筑总碳排放输出步骤。不能用命令行末尾的数值判断完成度。"
+                    "请查原任务和文稿，勿重发命令。"
+                )
     except (ValueError, KeyError, OSError, subprocess.TimeoutExpired):
         row["cad_idle"] = None
         row["next_step"] = "尚未读到空闲状态，请查原任务和图纸。未重发命令。"
@@ -298,7 +327,8 @@ def doctor(module="", drawing="", probe=False):
     rows = [describe(m, ids[m], path, sessions, identity) for m in selected]
     for row in rows:
         row["shortcut_found"] = row["module"] in metadata["installed_shortcuts"]
-        if probe and path and row["state"] in ("ready", "loaded") and row["window"]["title_match"]:
+        if (probe and path and row["state"] in ("ready", "loaded")
+                and (row["window"]["title_match"] or row["window"].get("minimized_caption"))):
             busy_probe(row["module"], path, row)
     return dict(
         modules=rows,
@@ -376,11 +406,16 @@ if __name__ == "__main__":
         m = b.module(sys.argv[2])
         doc = params.document(m, params.h.case_path(m, sys.argv[3]))
         code = doc.GetVariable("CMDNAMES")
+        idle = not bool(doc.GetVariable("CMDACTIVE"))
+        stage = None
+        if not idle and m == "CEEB" and code == "LJ_BSBB":
+            stage = report_stage(m, code, str(doc.GetVariable("LASTPROMPT")))
         print(
             json.dumps(
                 dict(
-                    idle=not bool(doc.GetVariable("CMDACTIVE")),
+                    idle=idle,
                     menu=code if code in b.CAT[m]["actions"] else None,
+                    stage=stage,
                 )
             )
         )

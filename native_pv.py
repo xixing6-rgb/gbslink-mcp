@@ -465,7 +465,11 @@ def yield_summary(drawing, report_run="", export_csv=False, export_board=False):
     dwg = h.case_path("BPV", drawing)
     signature = h.digest(dwg)
     info, values = read_results(dwg)
-    info.update(drawing_sha256=signature, report_run=report_run, word_totals_match=False)
+    info.update(
+        drawing_sha256=signature, report_run=report_run, word_totals_match=False,
+        word_months_checked=0, word_years_checked=0, word_tables_match=False,
+        continuous_report=False,
+    )
     if report_run:
         r = native_report.read(report_run)
         if (
@@ -483,16 +487,24 @@ def yield_summary(drawing, report_run="", export_csv=False, export_board=False):
             or report.suffix.lower() != ".docx"
         ):
             raise ValueError("光伏报告路径异常")
+        from pv_tables import compare
+
         native_report.verify(report, "BPV")
         with zipfile.ZipFile(report) as z:
             root = ET.fromstring(z.read("word/document.xml"), forbid_dtd=True)
         text = "".join(k.text or "" for k in root.iter() if k.tag.split("}")[-1] == "t")
         info.update(report_match(text, info))
+        info.update(compare(root, info))
         if h.digest(report) != r["report"]["sha256"]:
             raise ValueError("光伏报告核对过程中被修改")
         if r.get("pv_sources") and r["pv_sources"] != info["sources"]:
             raise ValueError("原生计算后的数据文件已变化")
-        info.update(word_sha256=r["report"]["sha256"], source_bound=bool(r.get("pv_sources")))
+        info.update(
+            word_sha256=r["report"]["sha256"],
+            source_bound=bool(r.get("pv_sources")),
+            continuous_report=bool(r.get("calculate") and r.get("pv_sources") and r.get("pv_data_checked")),
+            native_economic_warning=bool(r.get("economics_warning")),
+        )
     if h.digest(dwg) != signature:
         raise ValueError("图纸发生变化")
     if not export_csv and not export_board:
@@ -506,7 +518,11 @@ def yield_summary(drawing, report_run="", export_csv=False, export_board=False):
         for name, rows in [
             ("pv_monthly", info["monthly"]),
             ("pv_hourly", ({"row": i + 1, "raw_kwh": v} for i, v in enumerate(values))),
+            ("pv_word_months", info.get("word_months")),
+            ("pv_word_years", info.get("word_years")),
         ]:
+            if not rows:
+                continue
             file = folder / (name + ".csv")
             with file.open("x", encoding="utf-8-sig", newline="") as out:
                 for i, row in enumerate(rows):

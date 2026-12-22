@@ -19,7 +19,7 @@ from verify_package import ALLOWED, MAX_BYTES, MAX_INPUTS, MAX_ITEMS, SHA, ensur
 MODULE = re.compile("[A-Z]{3,6}")
 CHART_NAMES = {
     "BECH": r"annual\.(?:svg|png)|(?:hourly|monthly)\.csv",
-    "BPV": r"pv\.(?:svg|png)|pv_(?:hourly|monthly)\.csv",
+    "BPV": r"pv\.(?:svg|png)|pv_(?:hourly|monthly|word_months|word_years)\.csv",
     "VENT": r"wind_(?:speed|pressure|residuals)(?:_limit_[0-9]{1,4})?\.(?:svg|png|csv)|section_[0-9]{10}[ASW]\.csv",
     "SUN": r"sun_labels(?:_[0-9]{2})?\.(?:svg|png)|(?:labels|grid_[0-9]{2}|positions|counts)\.csv",
 }
@@ -30,6 +30,8 @@ TITLES = {
     "pv": "首年光伏发电",
     "pv_hourly": "逐时发电",
     "pv_monthly": "逐月发电",
+    "pv_word_months": "首年月表核对",
+    "pv_word_years": "逐年发电核对",
     "wind_speed": "风速分布",
     "wind_pressure": "运动压力",
     "wind_residuals": "迭代残差",
@@ -257,6 +259,8 @@ class Collector:
             ensure(Path(orig["report"]["path"]) == src, "PDF 源文稿与报告任务不符")
             root = b.BASE / "studies" / rr
             note = "源文稿来自已核验的原生报告任务。"
+            if m == "BPV" and orig.get("economics_warning"):
+                note += "原生软件提示经济效益极低，请保留原文警告。"
         else:
             root = drawing.parent
             ensure(src.parent == root and src.suffix.lower() == ".docx", "既有文稿必须在对应工作图目录")
@@ -313,6 +317,41 @@ class Collector:
         self.start(run, m, "CAD 导出", f"{reader}。模型空间记录 {proof['source_entities']:,} 个实体。", file)
         self.add(Path(proof["path"]), proof["sha256"], "图纸副本", dwg.parent)
 
+    def photovoltaic(self, run, file, rec):
+        from native_pv import case_files, yield_summary
+
+        note = "按原始行序汇总，逐时原表无时间戳。"
+        if not rec.get("report_run"):
+            ensure(
+                not any(rec.get(k) for k in (
+                    "word_totals_match", "word_tables_match", "word_months_checked",
+                    "word_years_checked", "continuous_report", "source_bound",
+                )), "光伏结果声明已核对报告，却没有报告任务号",
+            )
+            self.start(run, "BPV", "光伏发电重绘", note + "未附原生报告回执。", file)
+            return
+        report = self.original(rec["report_run"], "BPV")
+        dwg = h.case_path("BPV", report["drawing"])
+        current = yield_summary(dwg, rec["report_run"])
+        required = ("word_sha256", "drawing_sha256", "sources", "capacity_kwp",
+                    "first_year_mwh", "monthly", "hours", "word_totals_match")
+        ensure(all(rec.get(k) == current[k] for k in required)
+               and all(rec[k] == v for k, v in current.items() if k in rec),
+               "光伏图表与原生文稿或数据复核结果不符")
+        note += "年总量和装机容量已与 Word 核对。"
+        if current["word_months_checked"]:
+            note += "已核对 12 个月的发电量、辐照量和占比。"
+        if current["word_years_checked"]:
+            note += f"已核对两张逐年表的 {current['word_years_checked']} 年发电量。"
+        if current["native_economic_warning"] or current["payback_unrecovered"]:
+            note += "原生报告提示经济效益低或投资未收回。"
+        if not current["continuous_report"]:
+            note += "分步取证，未确认同一次连续执行。"
+        self.start(run, "BPV", "光伏发电重绘", note, file)
+        for p in case_files(dwg):
+            if p.name in current["sources"]:
+                self.add(p, current["sources"][p.name], TITLES[p.stem], dwg.parent / dwg.stem)
+
     def chart(self, run, file):
         rec = self.read(file)
         ensure(Path(rec["summary"]) == file and rec.get("export_id", run) == run, "图表与导出编号不符")
@@ -366,25 +405,7 @@ class Collector:
         elif rec.get("hourly_verified") is True and "capacity_kwp" in rec:
             m = "BPV"
             outputs = rec["outputs"]
-            note = "按原始行序汇总，逐时原表无时间戳。"
-            if rec.get("word_totals_match"):
-                note += "月总量与报告已核对。"
-            if not rec.get("source_bound"):
-                note += "分步取证，未确认同一次连续执行。"
-            self.start(run, m, "光伏发电重绘", note, file)
-            if rec.get("report_run"):
-                from native_pv import case_files
-
-                report = self.original(rec["report_run"], m)
-                ensure(
-                    rec["word_sha256"] == report["report"]["sha256"]
-                    and rec["drawing_sha256"] == report["drawing_sha256"],
-                    "光伏图表对应的文稿或图纸已改变",
-                )
-                dwg = h.case_path(m, report["drawing"])
-                for p in case_files(dwg):
-                    if p.name in rec["sources"]:
-                        self.add(p, rec["sources"][p.name], TITLES[p.stem], dwg.parent / dwg.stem)
+            self.photovoltaic(run, file, rec)
         elif rec.get("complete") is True and rec.get("recoveries"):
             m = "VENT"
             outputs = rec["outputs"]
@@ -422,6 +443,8 @@ class Collector:
             self.add(p, entry["sha256"], chart_label(p), folder, chart=True)
 
     def collect(self, run):
+        from report_images import collect_images
+
         b.valid(run)
         studies = b.BASE / "studies" / run
         exports = b.BASE / "exports" / run
@@ -429,6 +452,7 @@ class Collector:
             (studies / "report.json", self.report),
             (studies / "artifacts.json", self.changed),
             (exports / "pdf.json", self.pdf),
+            (exports / "images.json", lambda rid, file: collect_images(self, rid, file)),
             (exports / "summary.json", self.chart),
             (exports / "result.json", self.chart),
             (b.BUS / (run + ".json"), self.cad),
