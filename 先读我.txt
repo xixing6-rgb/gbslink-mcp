@@ -28,7 +28,7 @@ GBSLink 0.8.0  |  斯维尔 2025 本地 MCP 连接器  |  非官方测试版
 
 03-check.cmd     随时复查生成的配置和 43 个 MCP 工具，无需打开中望。
 05-doctor.cmd    检查安装、依赖、插件和模块状态，生成本地 diagnostics.local.json。
-02-solvers.cmd   为模型检查、独立算例和出图安装额外 Python 依赖。
+02-solvers.cmd   为模型检查和独立算例安装额外依赖。原生报告、CSV 和日照标注制图只需 01。
 04-demo.cmd      安装额外依赖后，运行本机有对应求解器的通风和采光小院测试。
                  运行结果在 jobs 目录，复核记录在 demo.local.json。
                  这是求解器测试，不能直接当斯维尔原生报告提交。

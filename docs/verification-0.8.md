@@ -110,7 +110,7 @@
 
 ## 回归方法
 
-安装后在解压目录的 PowerShell 中运行以下命令。
+运行 `01-setup.cmd` 后，在解压目录的 PowerShell 中运行以下命令。原生日照标注和 CSV 制图随基础安装提供，完整测试集不依赖 02 的可选求解器。
 
 ```powershell
 .\03-check.cmd

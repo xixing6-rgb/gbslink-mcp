@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 from importlib import metadata
-import re
+from packaging.requirements import Requirement
 import sys
 
 import bridge as b
@@ -15,17 +15,24 @@ from native_params import capabilities
 def dependencies():
     result = []
     for line in (b.BASE / "requirements.txt").read_text(encoding="utf-8").splitlines():
-        entry = re.match(r"([\w.-]+)==([^; ]+)", line.strip())
-        if not entry:
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
-        name, wanted = entry.groups()
-        if name == "pywin32" and sys.platform != "win32":
+        spec = Requirement(line)
+        if spec.marker and not spec.marker.evaluate():
             continue
+        name, wanted = spec.name, str(spec.specifier)
         try:
             actual = metadata.version(name)
         except metadata.PackageNotFoundError:
             actual = None
-        result.append(dict(package=name, required=wanted, actual=actual, matches=actual == wanted))
+        result.append(
+            dict(
+                package=name,
+                required=wanted,
+                actual=actual,
+                matches=actual is not None and actual in spec.specifier,
+            )
+        )
     return result
 
 

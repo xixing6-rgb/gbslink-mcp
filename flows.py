@@ -233,8 +233,9 @@ def collect(d,a,p):
     b.save(d/'captures.json',records)
     for entry in records:
         if p['module']=='SUN' and '.sun-' in Path(entry['file']).name and entry['file'].endswith('.csv'):
-            from figures import labels
-            try:entry['charts']=labels(Path(entry['file']),d/uuid.uuid4().hex)
+            try:
+                from figures import labels
+                entry['charts']=labels(Path(entry['file']),d/uuid.uuid4().hex)
             except Exception as e:entry['chart_error']=str(e)
     update(d,a,'files_captured',files=records,note='已保存同目录新文件，需核对报告来源、参数与指标。')
     return True

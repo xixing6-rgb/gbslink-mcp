@@ -10,6 +10,12 @@ expected.update({'workflow_status','workflow_render','workflow_stop','native_run
                  'drawing_rules','native_artifacts','native_board','sungrid_board','sun_labels','sun_native_board','native_report','native_report_status','native_artifact_scan','native_artifact_status','native_pdf_export'})
 expected.update({'native_doctor','native_annual_load','native_artifact_collect','native_pv_yield'})
 async def check():
+ try:
+  import figures
+  if not callable(figures.labels) or not callable(figures.report):
+   raise RuntimeError('原生制图组件不可用。请重装本项目。')
+ except ImportError as exc:
+  raise RuntimeError('日照标注与 CSV 图表依赖不完整。请重新运行 01-setup.cmd。') from exc
  cfg=tomllib.loads((ROOT/'codex.generated.toml').read_text(encoding='utf8'))['mcp_servers']['gbs_link']
  cfg2=json.loads((ROOT/'mcp.generated.json').read_text(encoding='utf8'))['mcpServers']['gbs_link']
  assert Path(cfg2['command'])==Path(cfg['command']) and cfg['args']==cfg2['args'] and cfg['env']==cfg2['env']

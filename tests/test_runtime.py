@@ -20,6 +20,23 @@ from handoff import digest
 
 
 class Runtime(unittest.TestCase):
+    def test_install_checks_version_ranges_and_platform_markers(self):
+        import diagnose
+
+        (self.root / "requirements.txt").write_text(
+            "# core\nnumpy>=2.1,<3\nmatplotlib==3.11.2\nother==1; python_version < '2.0'\npypdf==7.4.2\n",
+            encoding="utf8",
+        )
+
+        def versions(name):
+            if name == "pypdf":
+                raise diagnose.metadata.PackageNotFoundError(name)
+            return {"numpy": "2.5.5", "matplotlib": "3.11.1"}[name]
+
+        with patch.object(diagnose.metadata, "version", side_effect=versions):
+            actual = {row["package"]: row["matches"] for row in diagnose.dependencies()}
+        self.assertEqual(actual, {"numpy": True, "matplotlib": False, "pypdf": False})
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

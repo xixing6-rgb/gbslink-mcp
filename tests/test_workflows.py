@@ -65,6 +65,18 @@ class Workflow(unittest.TestCase):
         Path(self.a['files'][0]['file']).write_text('changed')
         self.assertRaises(ValueError,figures.report,*args)
 
+    def test_missing_plot_library_keeps_the_captured_source(self):
+        b.save(self.d/'before.json', b.files(self.dwg.parent))
+        src = self.dwg.with_suffix('.sun-'+'c'*32+'.csv')
+        src.write_text('handle,x_mm,y_mm,z_mm,label,aci\n1,0,0,0,1+,7\n')
+        with patch.dict(sys.modules, {'figures': None}), patch.object(time,'sleep'):
+            self.assertTrue(flows.collect(self.d, self.a, self.plan))
+        self.assertEqual(self.a['state'],'files_captured')
+        file = self.a['files'][0]
+        self.assertIn('chart_error', file)
+        self.assertEqual(Path(file['file']).read_bytes(),src.read_bytes())
+        self.assertEqual(file['sha256'], h.digest(src))
+
     def test_failure_and_stop(self):
         with patch.object(flows,'attach',return_value={'id':'x'}),patch.object(b,'submit',return_value={'job':'test'}) as send,patch.object(b,'status',return_value={'state':'failed'}):
             flows.native(self.d,self.a,self.plan)
