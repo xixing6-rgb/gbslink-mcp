@@ -70,6 +70,9 @@ def inspect(module="", drawing=""):
     fresh = dll.is_file() and all(
         p.is_file() and p.stat().st_mtime_ns <= dll.stat().st_mtime_ns for p in inputs
     )
+    for stem, source in (("GBSParameters", "ParameterModules"), ("GBSSunTables", "SunTables")):
+        lib, code = dll.with_name(stem + ".dll"), dll.with_name(source + ".cs")
+        fresh = fresh and lib.is_file() and code.is_file() and code.stat().st_mtime_ns <= lib.stat().st_mtime_ns
     return dict(
         python=sys.version.split()[0],
         dependencies=dependencies(),

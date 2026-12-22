@@ -193,6 +193,8 @@ def collect_images(collector, run, file):
         collector.pin(path, digest)
     message = "原生报告任务" if row["origin"] == "report" else "既有 Word"
     message += f" · {row['count']} 张。序号按正文首次引用排列，保留内嵌文件原始内容。"
+    if row["module"] == "SUN":
+        message += " 日照报告可能包含证书或软件附件。请核实图片内容，勿直接作为模拟彩图。"
     if row["module"] == "BPV":
         message += " 标注同源的图片与工程目录原图逐字节一致。"
     collector.start(run, row["module"], "报告原图", message, file)

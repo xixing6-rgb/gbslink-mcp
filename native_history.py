@@ -60,6 +60,7 @@ _DONE = {
     "hourly_checked",
     "carbon_checked",
     "noise_checked",
+    "sun_checked",
     "files_captured",
     "pong",
     "command_ended",
@@ -203,6 +204,8 @@ def _state_cad(reader, path, rec):
 
 
 def _chart(rec, path):
+    if rec.get("module") == "SUN" and rec.get("state") == "sun_checked":
+        return "SUN", "sun_tables", rec["report_run"]
     if rec.get("module") == "SEDU" and rec.get("state") == "noise_checked":
         return "SEDU", "noise", rec["report_run"]
     if rec.get("module") == "CEEB" and rec.get("state") == "carbon_checked":

@@ -9,6 +9,11 @@ import handoff as h
 
 _ACTIVE = {"queued", "starting", "dispatching", "working", "waiting_document"}
 _PHASES = {
+    "sun_read": "从日照工作图读取三张原生表",
+    "sun_ready": "已核对分栋、时数和遮挡关系，准备生成报告",
+    "sun_shade": "正在核对遮挡关系表",
+    "sun_window": "正在核对窗照分析表",
+    "sun_units": "正在核对建筑统计表",
     "noise_start": "等待核实声环境原图范围",
     "noise_area": "已确认计算范围，等待专用求解器",
     "noise_solver": "正在原生精算昼夜噪声",
@@ -85,6 +90,9 @@ def describe(rec):
         if info["poll_delayed"]:
             info["next_step"] = "连接器超过 45 秒未记录轮询。核对原窗口和 native_doctor，不要重发。"
     elif state == "exported" and rec.get("export_verified") is True:
+        if rec.get("sun_sources_current") is False:
+            info["next_step"] = "日照工作图、表格或原生报告无法复核。请保留原件，暂停归档。"
+            return info
         if rec.get("noise_sources_current") is False:
             info["next_step"] = "Word 导出记录仍在，当前噪声图纸、结果或报告复核未通过。请保留原件，暂停归档。"
             return info

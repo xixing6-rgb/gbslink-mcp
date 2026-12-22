@@ -23,10 +23,14 @@ CHART_NAMES = {
     "BECH": r"annual\.(?:svg|png)|(?:hourly|monthly)\.csv",
     "BPV": r"pv\.(?:svg|png)|pv_(?:hourly|monthly|word_months|word_years)\.csv",
     "VENT": r"wind_(?:speed|pressure|residuals)(?:_limit_[0-9]{1,4})?\.(?:svg|png|csv)|section_[0-9]{10}[ASW]\.csv",
-    "SUN": r"sun_labels(?:_[0-9]{2})?\.(?:svg|png)|(?:labels|grid_[0-9]{2}|positions|counts)\.csv",
+    "SUN": r"(?:sun_labels(?:_[0-9]{2})?|sun_hours|sun_shading)\.(?:svg|png)|(?:sun_(?:buildings|hours|shading|text)|labels|grid_[0-9]{2}|positions|counts)\.csv",
 }
 TITLES = {
     "noise": "昼夜场地噪声复核图",
+    "sun_hours": "逐栋日照时数与户数复核",
+    "sun_shading": "遮挡关系对照",
+    "sun_buildings": "分栋户数明细",
+    "sun_text": "原表文字与图内句柄",
     "noise_sections": "垂向剖面与建筑沿线图",
     "noise_facades": "逐栋立面声级分布",
     "noise_grid": "原生计算点坐标与昼夜值",
@@ -235,6 +239,18 @@ class Collector:
         ensure(p.parent == root and p.suffix.lower() in (".xlsx", ".xls", ".docx"), "原生报告目录或格式异常")
         self.pin(p, data["report"]["sha256"])
         ensure(p.stat().st_size == data["report"]["bytes"], "原生报告大小不符")
+        if m == "SUN" and (
+            any(k.startswith("sun_") for k in data) or data["report"].get("sun_word")
+            or data["report"].get("sun_totals_checked") or (root / "sun-read.once").exists()
+        ):
+            import sun_review
+
+            result, parts = sun_review.review(data)
+            for key, digest in result["sources"].items():
+                self.pin(parts[key], digest)
+            data = dict(data, sun_notice=sun_review.notice(result))
+        elif m == "SUN":
+            data = dict(data, sun_notice="旧报告未绑定三张日照原表，不能据此认定重新计算或日照达标。")
         if m == "SEDU" and (data.get("calculate") or data.get("noise_sources") or data["report"].get("noise_word")):
             import noise_report
 
@@ -261,6 +277,8 @@ class Collector:
         p = Path(data["report"]["path"])
         excel = p.suffix.lower() in (".xlsx", ".xls")
         note = "原生逐时表，已核对时序。" if excel else "原生报告任务，已核对正文。"
+        if data["module"] == "SUN":
+            note += data["sun_notice"]
         if data["module"] == "SEDU":
             import native_report
             note += native_report.verify(p, "SEDU").get("layout_warning", "")
@@ -305,6 +323,8 @@ class Collector:
             ensure(Path(orig["report"]["path"]) == src, "PDF 源文稿与报告任务不符")
             root = b.BASE / "studies" / rr
             note = "源文稿来自已核验的原生报告任务。"
+            if m == "SUN":
+                note += orig["sun_notice"]
             if m == "BPV" and orig.get("economics_warning"):
                 note += "原生软件提示经济效益极低，请保留原文警告。"
             if m == "CEEB" and orig["report"].get("native_conclusion") == "不满足":
@@ -315,6 +335,10 @@ class Collector:
             note = "源文稿为工作图旁的既有 Word，生成步骤未绑定到此任务。"
         ensure(src.suffix.lower() == ".docx", "需要 DOCX 转换源")
         safe_file(src, root)
+        if m == "SUN" and not rr:
+            import native_report
+
+            note += "未校验图内三表。" + "".join(native_report.verify(src, "SUN").get("report_warnings", []))
         if m == "CEEB" and not rr:
             import native_report
 
@@ -469,6 +493,12 @@ class Collector:
                 run, m, "逐时负荷重绘", "逐时冷热负荷由源工作簿汇总。负荷积分不能直接当作用电量。", file
             )
             self.add(p, rec["sha256"], "逐时工作簿", root)
+        elif rec.get("module") == "SUN" and rec.get("state") == "sun_checked":
+            import sun_review
+
+            m = "SUN"
+            outputs = rec["outputs"]
+            sun_review.collect(self, rec, run, file)
         elif rec.get("module") == "SEDU" and rec.get("state") == "noise_checked":
             import noise_report
 

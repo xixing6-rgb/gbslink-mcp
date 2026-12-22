@@ -69,6 +69,9 @@ def verify(file, module, settings=None):
         from report_content import carbon, template_check
 
         extra = template_check(module, text)
+        if module == "SUN":
+            import sun_tables
+            extra["report_warnings"] = sun_tables.issues(text)
         if module == "SEDU":
             import noise_layout
             if noise_layout.oversized(root):
@@ -154,6 +157,8 @@ def capture(module, prior, out, fmt="word", settings=None):
         else:
             title = doc.Range(0, min(900, doc.Content.End - 1)).Text
             if not any(k in re.sub(r"\s+", "", title) for k in MARKERS[module]):
+                continue
+            if module == "SUN" and settings and settings.get("project") not in title:
                 continue
             if doc.Content.End < 100 or (module == "BECH" and not doc.Application.Visible):
                 continue
@@ -245,7 +250,10 @@ def step(m, path, seen, record=None):
             raise ValueError("模板或评价标准不符")
 
     ident, caption = 1, "确定"
-    if m == "BECH" and title == "全年负荷计算设置" and record and record["calculate"]:
+    if m == "SUN" and title == "日照报告" and record is not None:
+        import sun_profile
+        caption = sun_profile.cover(w, path, record)
+    elif m == "BECH" and title == "全年负荷计算设置" and record and record["calculate"]:
         button(1203, "计算新风", True)
         button(1212, "全年", True)
         site = n.read_text(control(1222, "ComboBox"))
@@ -478,6 +486,10 @@ def _run_bound(out, r):
             r["settings"] = {
                 k: totals[k] for k in ("weather_site", "capacity_kwp", "first_year_mwh", "modules")
             }
+    if m == "SUN":
+        import native_sun
+        native_sun.prepare(out, r, path, save)
+        verification_settings = r["sun_overview"]
     progress.mark(r, "preparing", save)
     prior = office()
     old = document_files(path.parent, r["format"])
@@ -509,6 +521,9 @@ def _run_bound(out, r):
                         r["steps"].append(action)
                         r.update(state="working")
                         progress.mark(r, "dialog", save, force=True)
+                        if m == "SUN":
+                            import native_sun
+                            native_sun.select(out, r, path, save)
                         if r.get("warning_declined"):
                             raise ValueError(
                                 "原生软件提示经济效益极低。已停止报告输出，请核对工况。保留该警告输出报告时需显式设置 export_despite_pv_warning。"
@@ -516,6 +531,8 @@ def _run_bound(out, r):
                         continue
                 if worker.poll() is None:
                     continue
+                if m == "SUN" and not r.get("sun_trace_sha256"):
+                    raise ValueError("日照报告命令提前退出，未确认选表")
                 if m == "PHES" and not any("选择报告书" in x for x in r["steps"]):
                     continue
                 if m == "BECH":
@@ -580,6 +597,9 @@ def _run_bound(out, r):
                         import noise_data
 
                         noise_data.confirm_report(path, r, evidence)
+                    if m == "SUN":
+                        import sun_tables
+                        sun_tables.confirm(path, r, evidence)
                     r.update(state="exported", report=evidence, export_verified=True, ended=time.time())
                     # Only release the modeless browser created by this task after a verified export.
                     if m == "BECH":
@@ -631,6 +651,14 @@ def status(run, inspect_files=False):
                 rec["carbon_sources_current"] = True
         except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile):
             rec["carbon_sources_current"] = False
+    if rec.get("module") == "SUN" and rec.get("export_verified") and rec.get("sun_snapshot"):
+        import sun_review
+        try:
+            result, _ = sun_review.review(rec)
+            rec["sun_warnings"] = result["warnings"]
+            rec["sun_sources_current"] = True
+        except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile, ET.ParseError):
+            rec["sun_sources_current"] = False
     if rec.get("module") == "SEDU" and rec.get("export_verified") and rec.get("calculate"):
         import noise_data
 
@@ -655,10 +683,13 @@ def start(
     export_despite_pv_warning=False,
     sponge_overview=None,
     noise_area_m2=0,
+    sun_overview=None,
 ):
     import sponge_profile
+    import sun_profile
 
     m = b.module(module)
+    details = sun_profile.validate(m, {} if sun_overview is None else sun_overview)
     overview = sponge_profile.validate(m, {} if sponge_overview is None else sponge_overview)
     path = h.case_path(m, drawing)
     if export_despite_pv_warning and m != "BPV":
@@ -690,6 +721,15 @@ def start(
         weather_site=h.clean(weather_site) if weather_site else "",
         timeout_s=5400 if m == "BECH" and fmt == "excel" else (1200 if calculate else 480),
     )
+    if m == "SUN":
+        import native_sun
+
+        if execute:
+            native_sun.fresh(path)
+        r.update(sun_overview=details)
+        r.update(scope="仅支持同一副本已有三张原生表的日照样图。按表上工程名核对，读取既有统计，不启动新计算。",
+                 requires_new_copy=bool(native_sun.snapshots(path)),
+                 sun_fields={k: v[1] for k, v in sun_profile.FIELDS.items()})
     if m == "SEDU" and calculate:
         import noise_data
 
@@ -772,6 +812,9 @@ def main(op, run):
             import native_noise
 
             native_noise.check_stages(out, r, path)
+        if m == "SUN":
+            import native_sun
+            native_sun.before_dispatch(out, r, path, doc)
         (out / "report-send.once").touch(exist_ok=False)
         doc.SendCommand(command + "\n")
         prompt = str(doc.GetVariable("LASTPROMPT"))

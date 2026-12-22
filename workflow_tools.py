@@ -204,6 +204,14 @@ def register(server):
 
     @server.tool()
     @explain
+    def native_sun_analysis(report_run:str,export_csv:bool=False,export_board:bool=False,
+                            include_table_details:bool=False)->dict:
+        """用 SUN 本机三次选表回执复核 Word 和 CAD 既有日照数据，不重算。可导出分栋、时数、遮挡关系 CSV 和两张展板。include_table_details 另附图内三表的文字与句柄，含工程名。原表比例和复算值分列。"""
+        from sun_review import analysis
+        return analysis(report_run,export_csv,export_board,include_table_details)
+
+    @server.tool()
+    @explain
     def native_noise_analysis(report_run:str,export_csv:bool=False,export_board:bool=False,
                               include_native_data:bool=False)->dict:
         """复核 SEDU 联合计算的昼夜沿线值、场地网格、原图与 Word。可导出逐点、逐栋 CSV 及同色标展板。include_native_data 另附原始 XML、昼夜 BMP 和三张 WMF，含模型坐标和名称。只读源文件，不启动 CAD。"""
@@ -236,10 +244,11 @@ def register(server):
     @explain
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
                       report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False,
-                      sponge_overview:dict[str,str]|None=None,noise_area_m2:int=0)->dict:
-        """异步请求原生报告。预览 route 核对菜单。SEDU 联合计算需指定 noise_area_m2 核对原图计算范围（将窗口显示的万㎡换算为整百㎡），仅支持 20 米平面精算样例。CEEB 的 Word 用 LJ_TPBG，calculate=true 仅限无旧结果的公共建筑快速计算副本，补算负荷并沿用能耗可选项。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
+                      sponge_overview:dict[str,str]|None=None,noise_area_m2:int=0,
+                      sun_overview:dict[str,str]|None=None)->dict:
+        """异步请求原生报告。预览 route 核对菜单。SUN 仅支持图内三张既有日照统计表，按图名填写项目，sun_overview 可另外核对工程名和补填地址，不做新计算。SEDU 联合计算需指定 noise_area_m2 核对原图计算范围（将窗口显示的万㎡换算为整百㎡），仅支持 20 米平面精算样例。CEEB 的 Word 用 LJ_TPBG，calculate=true 仅限无旧结果的公共建筑快速计算副本，补算负荷并沿用能耗可选项。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
         import native_report as reports
-        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview,noise_area_m2)
+        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview,noise_area_m2,sun_overview)
 
     @server.tool()
     @explain

@@ -499,7 +499,7 @@ def capabilities(module):
     calculation = report_route(m, actions, True)
     formats = ["excel","word"] if m == "BECH" else ["word"]
     # Only mark combinations with verified real reports, never just a matching menu.
-    sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES", "CEEB", "SEDU")
+    sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES", "CEEB", "SEDU", "SUN")
     return dict(parameters=dialogs, expected_required_for=["apply", "roundtrip", "submit"],
                 report=dict(command=REPORTS[m], menu_detected=report_menu["matched"],
                             menu=report_menu, calculation_route=calculation,
@@ -513,6 +513,8 @@ def capabilities(module):
                             continuous_bpv_sample=m=="BPV",
                             continuous_ceeb_sample=m=="CEEB",
                             continuous_sedu_sample=m=="SEDU",
+                            sun_report_from_tables=m=="SUN",
+                            sun_scope="需同一工作图中三张已完成统计的原生表，不重算" if m=="SUN" else "",
                             carbon_scope="公共建筑快速计算，独立新副本，保留原生能耗可选项" if m=="CEEB" else "",
                             sponge_overview={k: caption for k, (_, caption) in SPONGE_FIELDS.items()}
                             if m == "SPON" else {},

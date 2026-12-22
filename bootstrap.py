@@ -41,6 +41,8 @@ def generate():
   try:
    run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSLink.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/Link.cs',BASE/'native/Catalog.cs',BASE/'native/SunGrid.cs',BASE/'native/DrawingExport.cs')
    run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSParameters.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/ParameterModules.cs')
+   run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSSunTables.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/SunTables.cs')
+   (dll.parent/'GBSSunTables.new.dll').replace(dll.parent/'GBSSunTables.dll')
    (dll.parent/'GBSParameters.new.dll').replace(dll.parent/'GBSParameters.dll')
    (dll.parent/'GBSLink.new.dll').replace(dll)
    print('本机插件已编译',dll)

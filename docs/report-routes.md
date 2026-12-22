@@ -24,7 +24,7 @@
 
 | 模块 | 报告或结果窗口入口 | 联合计算 | 本机原生文稿样本 |
 | --- | --- | --- | --- |
-| SUN 日照 | `LJ_RZ_RZBG` 日照报告 | — | Word 待验，已取图层标注 |
+| SUN 日照 | `LJ_RZ_RZBG` 日照报告 | 自动核对并选择三张已有原表 | [Word、PDF、表格和重绘实测](verification-0.15.md)，无重算 |
 | DALI 采光 | `LJ_CG_CGBG` 采光报告 | — | Word 待验 |
 | VENT 通风 | `LJ_V_SWBG` 室外报告 | — | Word 待验，独立求解另计 |
 | BPV 光伏 | `LJ_RZ_GFBG` 光伏报告 | `LJ_RZ_GFFD` → `LJ_RZ_JJXY` → 报告 | Word |
