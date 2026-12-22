@@ -1,6 +1,6 @@
 # 找回原生任务与核对报告
 
-GBSLink 0.13.0 · Windows x64 · 2026-12-22
+GBSLink 0.14.0 · Windows x64 · 2026-12-22
 
 客户端断开或换了对话时，先找原任务。查询过程不会启动 CAD、打开 Office、保存图纸或重新计算。任务存在当前安装目录中。换了安装目录时，请在原安装的客户端连接中查看和归档历史。只复制一份 JSON 到新目录会丢失绑定关系。
 
@@ -50,6 +50,8 @@ GBSLink 0.13.0 · Windows x64 · 2026-12-22
 ## 3　处理待复核项
 
 - `license_disconnected` 表示检测到厂商网络服务已断开的明确提示。先保护当前工作并核查网络服务，再从厂商入口重新启动并自行登录。停止状态按进程和启动时刻绑定，不记录命令正文和登录信息。
+- `verify_sedu_layout` 表示旧版声环境 PDF 缺少版式复核，或修正过的图片缺少页内矢量检查。重新从原生 Word 转换并查看昼夜沿线图。若 `noise_sources_current=false`，先核对工作图、原件和计算记录，避免对同一副本反复发命令。详见[声环境实测](verification-0.14.md)。
+- 已派发并结束的 `native_artifact_scan` 可将任务号传给 `native_prepare.after_artifact`。上一张图须仍在原宿主且文件摘要吻合。新副本须另建目录、更换图名。不自动保存或关闭旧图。与 `after_report` 互斥。
 - `carbon_reference_not_positive` 表示文稿有数值，但参照强度非正。原文稿留作诊断，不能据此求降幅。`carbon_sources_current=false` 提示已导出文稿或关联文件当前无法通过复核。详见[CEEB 计算与复核](verification-0.13.md)。
 
 | `review` | 处理方法 |

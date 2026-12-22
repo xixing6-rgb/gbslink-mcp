@@ -499,17 +499,20 @@ def capabilities(module):
     calculation = report_route(m, actions, True)
     formats = ["excel","word"] if m == "BECH" else ["word"]
     # Only mark combinations with verified real reports, never just a matching menu.
-    sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES", "CEEB")
+    sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES", "CEEB", "SEDU")
     return dict(parameters=dialogs, expected_required_for=["apply", "roundtrip", "submit"],
                 report=dict(command=REPORTS[m], menu_detected=report_menu["matched"],
                             menu=report_menu, calculation_route=calculation,
                             calculate_command=calculation[0]["command"] if calculation else None,
                             calculate_required=m == "PHES",
                             calculate_menu_detected=bool(calculation) and all(x["matched"] for x in calculation),
-                            calculate_experimental=m in ("BPV", "CEEB"),
+                            calculate_experimental=m in ("BPV", "CEEB", "SEDU"),
+                            requires_noise_area_m2=m=="SEDU",
+                            noise_scope="新副本，沿用已确认的矩形范围，20 米网格，离地 1.5 米" if m=="SEDU" else "",
                             requires_weather_site_for_calculation=m=="BPV",
                             continuous_bpv_sample=m=="BPV",
                             continuous_ceeb_sample=m=="CEEB",
+                            continuous_sedu_sample=m=="SEDU",
                             carbon_scope="公共建筑快速计算，独立新副本，保留原生能耗可选项" if m=="CEEB" else "",
                             sponge_overview={k: caption for k, (_, caption) in SPONGE_FIELDS.items()}
                             if m == "SPON" else {},
@@ -520,14 +523,17 @@ def capabilities(module):
                 note="sample_exports 为示例实测记录。当前副本请用 native_doctor 与具体任务的回执核验。")
 
 
-def prior_report(module, path, after_report):
-    """Switch only from a completed or stopped local report on a different case."""
+def prior_report(module, path, after_report, *, artifact=False):
+    """Only a terminal report or an explicitly dispatched artifact job can bind a prior tab."""
     import native_tasks as tasks
 
-    r = tasks.read_state(ROOT, after_report, "report.json")
-    if (r.get("module") != module or r.get("state") not in ("exported", "blocked")
+    r = tasks.read_state(ROOT, after_report, "artifacts.json" if artifact else "report.json")
+    allowed = ("files_captured", "no_new_artifact", "blocked") if artifact else ("exported", "blocked")
+    if artifact and (not r.get("sent") or r.get("command") not in b.CAT[module]["actions"]):
+        raise ValueError("成果任务未派发或对应命令不可用")
+    if (r.get("module") != module or r.get("state") not in allowed
             or not r.get("ended") or not r.get("host")):
-        raise ValueError("上一报告任务未结束、无宿主记录或模块不一致")
+        raise ValueError("上一任务未结束、无宿主记录或模块不一致")
     previous = h.case_path(module, r["drawing"])
     if previous.parent == path.parent or previous.name.casefold() == path.name.casefold():
         raise ValueError("下一份样图需要不同的目录和图名")
@@ -536,11 +542,11 @@ def prior_report(module, path, after_report):
     return r, previous
 
 
-def open_following(module, path, after_report, expected_hash, ignore_missing_shx, notices):
+def open_following(module, path, after_report, expected_hash, ignore_missing_shx, notices, *, artifact=False):
     """Add a new tab without closing, saving, or modifying the previous document."""
     import native_tasks as tasks
 
-    r, previous = prior_report(module, path, after_report)
+    r, previous = prior_report(module, path, after_report, artifact=artifact)
     doc = tasks.idle_document(r["host"], module, previous)
     app = doc.Application
     with cad_binding.bound(module, previous, doc):
@@ -565,7 +571,7 @@ def current_name_conflict(existing, path):
     return any(Path(p).name.casefold() == path.name.casefold() for p in existing.values())
 
 
-def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_report=""):
+def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_report="", after_artifact=""):
     import native_tasks
     import subprocess
     import sys
@@ -576,9 +582,13 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
     path = h.case_path(module, drawing)
     profile = dict(module=module, drawing=str(path), native_verified=False, ignore_missing_shx=ignore_missing_shx)
     previous = path
-    if after_report:
-        r, previous = prior_report(module, path, after_report)
-        profile.update(after_report=after_report, open_mode="new_tab", drawing_sha256=h.digest(path))
+    if after_report and after_artifact:
+        raise ValueError("只能指定一个上一任务")
+    prior = after_report or after_artifact
+    if prior:
+        r, previous = prior_report(module, path, prior, artifact=bool(after_artifact))
+        profile.update(open_mode="new_tab", drawing_sha256=h.digest(path))
+        profile["after_artifact" if after_artifact else "after_report"] = prior
     if not execute:
         return dict(**profile, state="preview")
     with native_tasks.cad_lock(ROOT):
@@ -590,13 +600,13 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
 
             cad_notice.persist(check["pids"][0])
             return dict(**profile, state=state, reason=HINTS[state], dispatched=False)
-        if after_report:
+        if prior:
             if state not in ("ready", "loaded"):
                 return dict(**profile, state=state, reason=HINTS[state])
             try:
                 native_tasks.same_host(r["host"], module)
             except (ValueError, OSError):
-                return dict(**profile, state="blocked", reason="上一报告宿主已改变，未打开图纸")
+                return dict(**profile, state="blocked", reason="上一任务宿主已改变，未打开图纸")
         if state == "not_running":
             method = launch(module)
             return dict(**profile, state="starting", launch_method=method,
@@ -609,7 +619,8 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
             p = subprocess.run(
                 [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "prepare", module, str(path),
                  "ignore_missing_shx" if ignore_missing_shx else "require_fonts",
-                 *([after_report, profile["drawing_sha256"]] if after_report else [])],
+                 *([prior, profile["drawing_sha256"]] if prior else []),
+                 *(["artifact"] if after_artifact else [])],
                 cwd=b.BASE,
                 creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=45,
@@ -986,8 +997,8 @@ if __name__ == "__main__":
             module = b.module(sys.argv[2])
             path = h.case_path(module, sys.argv[3])
             ignore = sys.argv[4] == "ignore_missing_shx"
-            if len(sys.argv) == 7:
-                open_following(module, path, sys.argv[5], sys.argv[6], ignore, notices)
+            if len(sys.argv) == 7 or (len(sys.argv) == 8 and sys.argv[7] == "artifact"):
+                open_following(module, path, sys.argv[5], sys.argv[6], ignore, notices, artifact=len(sys.argv) == 8)
             elif len(sys.argv) == 5:
                 attach(module, path, ignore, notices)
             else:

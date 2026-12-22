@@ -20,6 +20,7 @@ REPORT_LABELS = {
     "BPV": "光伏报告", "SPON": "海绵专篇",
 }
 CALCULATION_ROUTES = {
+    "SEDU": (("LJ_ZS_ZSJS", "噪声计算"), ("LJ_ZS_ZSBG", "噪声报告")),
     "CEEB": (("LJ_TPJS", "碳排计算"), ("LJ_TPBG", "报告书")),
     "PHES": (("LJ_P_NHFX", "能耗计算"),),
     "ITES": (("LJ_V_ZRSW", "自然室温"),),

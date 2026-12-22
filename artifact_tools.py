@@ -159,6 +159,13 @@ def validate_file(path, module=""):
         elif ext == ".wmf":
             if head[:4] not in (b"\xd7\xcd\xc6\x9a", b"\x01\x00\x00\x00", b"\x01\x00\x09\x00"):
                 raise ValueError("WMF 文件头异常")
+            if module == "SEDU" and path.name in ("noise_model.wmf","noise_line_day.wmf","noise_line_night.wmf"):
+                from noise_data import check_vector
+
+                if size > 16_000_000:
+                    raise ValueError("声环境矢量图过大")
+                check_vector(path.read_bytes())
+                level = "sedu_polyline_wmf"
         elif ext in (".nr", ".beecres") or (module == "CEEB" and ext == ".esr"):
             import carbon_data
 
@@ -166,6 +173,14 @@ def validate_file(path, module=""):
                 raise ValueError("该文件仅适用于 CEEB")
             carbon_data.check_file(path)
             level = "ceeb_xml"
+        elif ext == ".xml" and module == "SEDU" and path.name.lower() in ("colormap.xml", "noise_points.xml"):
+            import noise_data
+
+            if size > noise_data.MAX_XML:
+                raise ValueError("声环境计算数据过大")
+            summary, _ = noise_data.parse(path.read_bytes())
+            meta.update(point_count=summary["point_count"], buildings=len(summary["buildings"]))
+            level = "sedu_xml"
         elif ext == ".xml":
             from native_pv import xml
 
@@ -370,6 +385,10 @@ def export_pdf(module, drawing, execute=False, report_run=""):
         native_verified=False,
         simulation_verified=False,
     )
+    if m == "SEDU" and len(docs) == 1:
+        import noise_layout
+
+        preview["layout_adjustment"] = noise_layout.prepare(docs[0])
     if not execute:
         return preview
     if len(docs) != 1:
@@ -394,6 +413,8 @@ def export_pdf(module, drawing, execute=False, report_run=""):
             raise ValueError("WPS 转换失败，请核对 WPS 安装和当前文稿状态")
         dest = out / (src.stem + ".pdf")
         item = validate_file(dest, m)
+        if m == "SEDU" and job.get("layout_adjustment"):
+            job["figure_check"] = noise_layout.check_pdf(dest)
         if job["source_sha256"] != h.digest(src):
             raise ValueError("源文稿已发生变化")
         job.update(state="exported", report=item, export_verified=True)
@@ -428,9 +449,15 @@ def convert_pdf(run):
     scratch = folder / "input"
     scratch.mkdir()
     copy = scratch / src.name
-    shutil.copyfile(src, copy)
-    if h.digest(copy) != job["source_sha256"]:
-        raise ValueError("转换前文稿已变化")
+    if module == "SEDU" and job.get("layout_adjustment"):
+        import noise_layout
+
+        if noise_layout.prepare(src, copy) != job["layout_adjustment"] or h.digest(src) != job["source_sha256"]:
+            raise ValueError("转换前文稿已变化")
+    else:
+        shutil.copyfile(src, copy)
+        if h.digest(copy) != job["source_sha256"]:
+            raise ValueError("转换前文稿已变化")
     app = win.DispatchEx("kwps.Application")
     exclusive = False
     try:
@@ -479,6 +506,14 @@ def pdf_recheck(run):
     guard = signature(dest)
     time.sleep(1)
     item = validate_file(dest, module)
+    if module == "SEDU":
+        import noise_layout
+
+        adjustment = noise_layout.prepare(sources[0])
+        if adjustment != rec.get("layout_adjustment", {}):
+            raise ValueError(noise_layout.ISSUE)
+        if adjustment:
+            rec["figure_check"] = noise_layout.check_pdf(dest)
     if signature(dest) != guard:
         raise ValueError("PDF 尚在写入，请稍后复查")
     proof = folder / "pdf-recheck.json"
@@ -586,10 +621,12 @@ def _run(run):
         doc = tasks.idle_document(rec["host"], m, path)
         rec.update(state="dispatching", sent=time.time())
         b.save(file, rec)
+        # The synchronous COM call can consume most of the worker's wall clock.
+        # Do not start a second full timeout once the command finally returns.
+        end = time.monotonic() + rec["timeout_s"]
         doc.SendCommand(rec["command"] + "\n")
         rec.update(state="waiting_files")
         b.save(file, rec)
-        end = time.monotonic() + rec["timeout_s"]
         previous = {}
         while time.monotonic() < end:
             time.sleep(1)
@@ -600,6 +637,9 @@ def _run(run):
             prompt = str(doc.GetVariable("LASTPROMPT"))
             if rec["command"] in prompt and re.search("未知命令|unknown command", prompt, re.I):
                 raise ValueError("模块未识别菜单命令")
+            if (m == "SEDU" and rec["command"] == "LJ_ZS_ZSJS"
+                    and prompt.strip() == "未生成计算结果，可尝试简化模型或增加网格间距"):
+                raise ValueError("斯维尔提示未生成计算结果，可尝试简化模型或增加网格间距。未重发。")
             now = snapshot(path, rec["kinds"])
             if now == previous:
                 changed = collect_changed(rec, path, previous, now)

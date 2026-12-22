@@ -160,10 +160,11 @@ def register(server):
 
     @server.tool()
     @explain
-    def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False,after_report:str="")->dict:
-        """启动后在空白会话打开目标副本。传 after_report 须为同模块已结束的原生报告任务号，仅在同一宿主及上一工作图仍活跃时加开不同目录、不同名的副本，保留旧标签。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
+    def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False,
+                       after_report:str="",after_artifact:str="")->dict:
+        """在空白会话打开目标副本，或用同模块已结束的 after_report 报告号或 after_artifact 命令扫描号加开新标签。上图须仍在同宿主活跃且空闲，新图须异名、不同目录，保留旧标签。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
         import native_params
-        return native_params.prepare(module,drawing,execute,ignore_missing_shx,after_report)
+        return native_params.prepare(module,drawing,execute,ignore_missing_shx,after_report,after_artifact)
 
     @server.tool()
     def native_artifact_scan(module:str,drawing:str,kinds:str="all",command:str="",execute:bool=False,timeout_s:int=300)->dict:
@@ -190,15 +191,24 @@ def register(server):
     @server.tool()
     @explain
     def native_pdf_export(module:str,drawing:str,execute:bool=False,report_run:str="")->dict:
-        """将副本目录唯一的 Word 或指定 native_report 任务的 Word 经 WPS 转为 PDF，另存并检查页数与页面尺寸。"""
+        """将副本中唯一的 Word 或指定任务的 Word 经 WPS 转成 PDF，检查页数和尺寸。SEDU 已知的两张超宽沿线图仅在转换副本调整显示尺寸，并查验昼夜图的页内矢量。原稿不变。"""
         import artifact_tools
         return artifact_tools.export_pdf(module,drawing,execute,report_run)
 
     @server.tool()
+    @explain
     def native_artifact_collect(run:str)->dict:
         """复查 native_artifact_scan 或 native_pdf_export 的延迟文件，保留原记录，不重算或重发命令。"""
         import artifact_tools
         return artifact_tools.recollect(run)
+
+    @server.tool()
+    @explain
+    def native_noise_analysis(report_run:str,export_csv:bool=False,export_board:bool=False,
+                              include_native_data:bool=False)->dict:
+        """复核 SEDU 联合计算的昼夜沿线值、场地网格、原图与 Word。可导出逐点、逐栋 CSV 及同色标展板。include_native_data 另附原始 XML、昼夜 BMP 和三张 WMF，含模型坐标和名称。只读源文件，不启动 CAD。"""
+        from noise_report import analysis
+        return analysis(report_run,export_csv,export_board,include_native_data)
 
     @server.tool()
     @explain
@@ -226,10 +236,10 @@ def register(server):
     @explain
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
                       report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False,
-                      sponge_overview:dict[str,str]|None=None)->dict:
-        """异步请求原生报告。预览 route 核对菜单。CEEB 的 Word 用 LJ_TPBG，calculate=true 仅限无旧结果的公共建筑快速计算副本，补算负荷并沿用能耗可选项。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
+                      sponge_overview:dict[str,str]|None=None,noise_area_m2:int=0)->dict:
+        """异步请求原生报告。预览 route 核对菜单。SEDU 联合计算需指定 noise_area_m2 核对原图计算范围（将窗口显示的万㎡换算为整百㎡），仅支持 20 米平面精算样例。CEEB 的 Word 用 LJ_TPBG，calculate=true 仅限无旧结果的公共建筑快速计算副本，补算负荷并沿用能耗可选项。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
         import native_report as reports
-        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview)
+        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview,noise_area_m2)
 
     @server.tool()
     @explain

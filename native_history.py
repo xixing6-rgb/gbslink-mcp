@@ -59,6 +59,7 @@ _DONE = {
     "rechecked",
     "hourly_checked",
     "carbon_checked",
+    "noise_checked",
     "files_captured",
     "pong",
     "command_ended",
@@ -202,6 +203,8 @@ def _state_cad(reader, path, rec):
 
 
 def _chart(rec, path):
+    if rec.get("module") == "SEDU" and rec.get("state") == "noise_checked":
+        return "SEDU", "noise", rec["report_run"]
     if rec.get("module") == "CEEB" and rec.get("state") == "carbon_checked":
         return "CEEB", "carbon", rec["report_run"]
     if path.name == "result.json" and "total_labels" in rec:
@@ -248,6 +251,11 @@ def _incomplete(kind, subtype, rec, path):
         pages = rec.get("report", {}).get("pages")
         if type(pages) is not int or pages < 1:
             return "pdf_pages_missing"
+        if rec.get("module") == "SEDU" and (
+            not isinstance(rec.get("layout_adjustment"), dict)
+            or (rec["layout_adjustment"] and not rec.get("figure_check"))
+        ):
+            return "verify_sedu_layout"
     return ""
 
 

@@ -9,6 +9,13 @@ import handoff as h
 
 _ACTIVE = {"queued", "starting", "dispatching", "working", "waiting_document"}
 _PHASES = {
+    "noise_start": "等待核实声环境原图范围",
+    "noise_area": "已确认计算范围，等待专用求解器",
+    "noise_solver": "正在原生精算昼夜噪声",
+    "noise_display": "已读取求解完成记录，等待显示设置",
+    "noise_render": "正在生成场地噪声彩图",
+    "noise_map": "正在分别存档昼夜原生 BMP",
+    "noise_check": "正在核对原生网格、楼栋、参数和报告图",
     "carbon_start": "正在启动碳排计算",
     "carbon_load": "已请求计算负荷，等待设计和参照结果",
     "carbon_energy": "沿用原图能耗可选项，等待原生碳排结果",
@@ -78,6 +85,9 @@ def describe(rec):
         if info["poll_delayed"]:
             info["next_step"] = "连接器超过 45 秒未记录轮询。核对原窗口和 native_doctor，不要重发。"
     elif state == "exported" and rec.get("export_verified") is True:
+        if rec.get("noise_sources_current") is False:
+            info["next_step"] = "Word 导出记录仍在，当前噪声图纸、结果或报告复核未通过。请保留原件，暂停归档。"
+            return info
         if rec.get("carbon_sources_current") is False:
             info["next_step"] = "Word 导出记录仍在，当前碳排文稿或原始文件复核未通过。请保留原件，暂停归档。"
             return info

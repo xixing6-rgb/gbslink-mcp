@@ -25,7 +25,7 @@ MENUS = {
     "PHES": {"LJ_P_NHFX": "能耗计算", "LJ_BSBB": "报表输出"},
     "ITES": {"LJ_V_DBBG": "室温报告", "LJ_V_ZRSW": "自然室温"},
     "TERA": {"LJ_RD_RDBG": "热环报告"},
-    "SEDU": {"LJ_ZS_ZSBG": "噪声报告", "LJ_GS_GSBG": "隔声报告"},
+    "SEDU": {"LJ_ZS_ZSBG": "噪声报告", "LJ_GS_GSBG": "隔声报告", "LJ_ZS_ZSJS": "噪声计算"},
     "SPON": {"LJ_SC_HMZP": "海绵专篇"},
     "BPV": {
         "LJ_RZ_GFFD": "光伏发电",

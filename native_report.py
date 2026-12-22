@@ -69,6 +69,10 @@ def verify(file, module, settings=None):
         from report_content import carbon, template_check
 
         extra = template_check(module, text)
+        if module == "SEDU":
+            import noise_layout
+            if noise_layout.oversized(root):
+                extra["layout_warning"] = noise_layout.WARNING
         if module == "CEEB":
             extra.update(carbon(root))
             if extra["carbon_totals"].get("review_reference"):
@@ -407,13 +411,13 @@ def config(m, calculate):
         raise ValueError("模块错误")
     route = report_route(m, b.CAT[m]["actions"], calculate)
     if calculate and not route:
-        raise ValueError("仅 ITES、PHES、BECH、BPV、CEEB 有联合计算入口")
+        raise ValueError("仅 ITES、PHES、BECH、BPV、CEEB、SEDU 有联合计算入口")
     if m == "PHES" and not calculate:
         raise ValueError("PHES 需显式允许随报告计算负荷和能耗")
     for item in route:
         if not item["matched"]:
             raise ValueError(report_menu_error(m, item))
-    # BPV and CEEB use verified preliminary stages before dispatching the report.
+    # Some routes use verified preliminary stages before dispatching the report.
     return route[-1]["command"]
 
 
@@ -429,6 +433,7 @@ def run_work(out, r):
     path = h.case_path(m, r["drawing"])
     doc = tasks.idle_document(r["host"], m, path)
     with cad_binding.bound(m, path, doc):
+        del doc
         return _run_bound(out, r)
 
 
@@ -448,6 +453,11 @@ def _run_bound(out, r):
         r["updated"] = time.time()
         b.save(out / "report.json", r)
 
+    if m == "SEDU" and r["calculate"]:
+        import native_noise
+
+        native_noise.calculate(out, r, save, Path(__file__).resolve())
+        r["state"] = "dispatching"
     if m == "CEEB" and r["calculate"]:
         import native_carbon
 
@@ -566,6 +576,10 @@ def _run_bound(out, r):
                         import carbon_data
 
                         carbon_data.confirm_report(path, r, evidence)
+                    if m == "SEDU" and r["calculate"]:
+                        import noise_data
+
+                        noise_data.confirm_report(path, r, evidence)
                     r.update(state="exported", report=evidence, export_verified=True, ended=time.time())
                     # Only release the modeless browser created by this task after a verified export.
                     if m == "BECH":
@@ -617,6 +631,14 @@ def status(run, inspect_files=False):
                 rec["carbon_sources_current"] = True
         except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile):
             rec["carbon_sources_current"] = False
+    if rec.get("module") == "SEDU" and rec.get("export_verified") and rec.get("calculate"):
+        import noise_data
+
+        try:
+            noise_data.confirm_report(h.case_path("SEDU", rec["drawing"]), rec, rec["report"].copy())
+            rec["noise_sources_current"] = True
+        except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile, ET.ParseError):
+            rec["noise_sources_current"] = False
     rec["monitor"] = progress.describe(rec)
     if inspect_files:
         rec["file_check"] = progress.inspect_files(rec, n.ROOT)
@@ -632,6 +654,7 @@ def start(
     weather_site="",
     export_despite_pv_warning=False,
     sponge_overview=None,
+    noise_area_m2=0,
 ):
     import sponge_profile
 
@@ -645,6 +668,8 @@ def start(
         raise ValueError("暖通支持 excel 或 word，其余模块仅支持 word")
     if weather_site and (m not in ("BECH", "BPV") or not calculate):
         raise ValueError("气象地点核对仅用于 BECH、BPV 新计算")
+    if type(noise_area_m2) is not int or (noise_area_m2 and (m != "SEDU" or not calculate)):
+        raise ValueError("noise_area_m2 仅用于 SEDU 声环境新计算")
     if m == "BPV" and calculate:
         from native_pv import ensure_empty
 
@@ -665,6 +690,17 @@ def start(
         weather_site=h.clean(weather_site) if weather_site else "",
         timeout_s=5400 if m == "BECH" and fmt == "excel" else (1200 if calculate else 480),
     )
+    if m == "SEDU" and calculate:
+        import noise_data
+
+        noise_data.area_input(noise_area_m2)
+        noise_data.require_empty(path)
+        r.update(
+            noise_area_m2=noise_area_m2,
+            stages=["LJ_ZS_ZSJS", "LJ_ZS_ZSBG"],
+            timeout_s=1800,
+            scope="实验功能。仅支持有上次矩形范围、平面 20×20 米、离地 1.5 米和立面 3×3 米的精算副本。核对范围后生成昼夜 BMP、原生数据及 Word。",
+        )
     if m == "CEEB":
         r.update(
             scope="碳排放报告书。使用当前副本已有结果，不触发专篇插图，不代选计算标准。",
@@ -710,6 +746,10 @@ def main(op, run):
         except Exception as exc:
             r.update(state="blocked", reason=str(exc)[:240], ended=time.time())
             b.save(out / "report.json", r)
+    elif op == "noise_send" and r["state"] == "working":
+        import native_noise
+
+        native_noise.send(out, r)
     elif op == "ceeb_send" and r["state"] == "working":
         import native_carbon
 
@@ -728,6 +768,10 @@ def main(op, run):
                         for k in ("send", "load", "energy", "result"))
                     or carbon_data.read_pair(path, r["carbon_started"])["sources"] != r["carbon_sources"]):
                 raise ValueError("碳排报告前的阶段或计算文件不完整")
+        if m == "SEDU" and r["calculate"]:
+            import native_noise
+
+            native_noise.check_stages(out, r, path)
         (out / "report-send.once").touch(exist_ok=False)
         doc.SendCommand(command + "\n")
         prompt = str(doc.GetVariable("LASTPROMPT"))

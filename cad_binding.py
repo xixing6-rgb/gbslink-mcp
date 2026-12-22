@@ -93,6 +93,9 @@ def bound(module, path, doc):
     ):
         raise ValueError("无法确认当前图纸的完整路径和活动文档窗口，未派发")
     token = _current.set(Binding(module, path, pid, root, child))
+    # The context needs only inert IDs. Release COM references before starting
+    # a synchronous solver, otherwise COM Release can itself wait on CAD.
+    del app, active, doc
     try:
         yield
     finally:
@@ -116,6 +119,31 @@ def matches(module, path, pid, root):
     except Exception:  # noqa: BLE001 - fail closed on Win32, COM or ctypes errors
         # The host or the MDI child may have gone away between the two reads.
         return False
+
+
+def waiting_on_noise_kernel(path, pid, root, child):
+    """Only for an independently verified SEDU child process blocking the CAD MDI thread."""
+    import win32gui as gui
+    import win32process as wp
+
+    if not child or _current.get() != Binding("SEDU", path, pid, root, child):
+        return False
+    if (not gui.IsWindow(child) or not gui.IsWindow(root) or
+            wp.GetWindowThreadProcessId(child)[1] != pid or wp.GetWindowThreadProcessId(root)[1] != pid or
+            gui.GetAncestor(child, 2) != root or gui.GetClassName(gui.GetParent(child)) != "MDIClient"):
+        return False
+    active = active_child(pid, root)
+    if active:
+        return active == child and _trusted(*_caption(root), path)
+    title, minimized = _caption(root)
+    if _trusted(title, False, path):
+        return True
+    # Caller has independently checked the newly born kernel, the fresh input
+    # written after range confirmation, and the checksum of the bound drawing.
+    if not minimized or not _short_for(title, path.name) or not gui.IsWindowVisible(child):
+        return False
+    short = gui.GetWindowText(child)
+    return _short_for("[" + short + "]", path.name) and title.endswith("[" + short + "]")
 
 
 def blank_matches(pid, root, child):

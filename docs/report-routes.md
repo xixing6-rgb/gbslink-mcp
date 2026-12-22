@@ -35,7 +35,7 @@
 | ITES 热舒适 | `LJ_V_DBBG` 室温报告 | `LJ_V_ZRSW` 自然室温 | Word |
 | TERA 热环境 | `LJ_RD_RDBG` 热环报告 | — | Word |
 | PHES 超低能耗 | `LJ_P_NHFX` 能耗计算 → 能耗结果 → 报告书 | 必须显式 `calculate=true` | Word |
-| SEDU 声环境 | `LJ_ZS_ZSBG` 噪声报告 | — | Word 待验 |
+| SEDU 声环境 | `LJ_ZS_ZSBG` 噪声报告 | `LJ_ZS_ZSJS` 噪声计算 → 昼夜彩图 → 噪声报告 | [高架桥样例精算两次，Word](verification-0.14.md) |
 | SPON 海绵 | `LJ_SC_HMZP` 海绵专篇 | — | Word |
 
 表中“—”表示本工具的报告调用没有串联前置计算。已核验的文稿样本来自不同测试工程。表格只列 `native_report` 接入的入口。DALI 眩光报告、VENT 室内报告、SEDU 隔声报告等在本机菜单中另有命令，未计入这里的报告导出实测。

@@ -18,6 +18,7 @@ from verify_package import ALLOWED, MAX_BYTES, MAX_INPUTS, MAX_ITEMS, SHA, ensur
 
 MODULE = re.compile("[A-Z]{3,6}")
 CHART_NAMES = {
+    "SEDU": r"noise(?:_sections|_facades)?\.(?:svg|png)|noise_(?:grid|buildings)\.csv|noise_points\.xml|noise_(?:day|night)\.bmp|noise_(?:model|line_day|line_night)\.wmf",
     "CEEB": r"carbon\.(?:svg|png)|carbon_(?:comparison|breakdown|lighting)\.csv|carbon_(?:design|reference)\.(?:esr|nr)",
     "BECH": r"annual\.(?:svg|png)|(?:hourly|monthly)\.csv",
     "BPV": r"pv\.(?:svg|png)|pv_(?:hourly|monthly|word_months|word_years)\.csv",
@@ -25,6 +26,17 @@ CHART_NAMES = {
     "SUN": r"sun_labels(?:_[0-9]{2})?\.(?:svg|png)|(?:labels|grid_[0-9]{2}|positions|counts)\.csv",
 }
 TITLES = {
+    "noise": "昼夜场地噪声复核图",
+    "noise_sections": "垂向剖面与建筑沿线图",
+    "noise_facades": "逐栋立面声级分布",
+    "noise_grid": "原生计算点坐标与昼夜值",
+    "noise_buildings": "逐栋沿线极值与原报告取整",
+    "noise_points": "原始声环境数据",
+    "noise_day": "原生昼间彩图",
+    "noise_night": "原生夜间彩图",
+    "noise_model": "原生模型平面图",
+    "noise_line_day": "原生昼间沿线声压图",
+    "noise_line_night": "原生夜间沿线声压图",
     "carbon": "运行碳排放对比",
     "carbon_comparison": "设计与参照强度",
     "carbon_breakdown": "运行排放分项",
@@ -223,6 +235,12 @@ class Collector:
         ensure(p.parent == root and p.suffix.lower() in (".xlsx", ".xls", ".docx"), "原生报告目录或格式异常")
         self.pin(p, data["report"]["sha256"])
         ensure(p.stat().st_size == data["report"]["bytes"], "原生报告大小不符")
+        if m == "SEDU" and (data.get("calculate") or data.get("noise_sources") or data["report"].get("noise_word")):
+            import noise_report
+
+            current, _, paths = noise_report.review(data)
+            for key, digest in current["sources"].items():
+                self.pin(paths[key], digest)
         if m == "CEEB":
             import carbon_data
             import native_report
@@ -243,6 +261,9 @@ class Collector:
         p = Path(data["report"]["path"])
         excel = p.suffix.lower() in (".xlsx", ".xls")
         note = "原生逐时表，已核对时序。" if excel else "原生报告任务，已核对正文。"
+        if data["module"] == "SEDU":
+            import native_report
+            note += native_report.verify(p, "SEDU").get("layout_warning", "")
         if data["module"] == "CEEB" and data["report"].get("native_conclusion") == "不满足":
             note += "斯维尔报告的运行碳排放结论为不满足，请保留原文说明。"
         self.start(
@@ -304,6 +325,15 @@ class Collector:
                 note += "斯维尔报告的运行碳排放结论为不满足，请保留原文说明。"
         p = file.parent / (src.stem + ".pdf")
         ensure(Path(rec["report"]["path"]) == p, "PDF 必须属于当前转换目录")
+        if m == "SEDU":
+            import noise_layout
+
+            safe_file(p, file.parent)
+            adjustment = noise_layout.prepare(src)
+            ensure(adjustment == rec.get("layout_adjustment", {}), noise_layout.ISSUE)
+            if adjustment:
+                ensure(noise_layout.check_pdf(p) == rec.get("figure_check"), noise_layout.FAIL)
+                note += adjustment["note"]
         if rec is not initial:
             note += "已按原任务复查迟到文件。"
         self.start(run, m, "WPS 转换", note, late if rec is not initial else file)
@@ -439,6 +469,12 @@ class Collector:
                 run, m, "逐时负荷重绘", "逐时冷热负荷由源工作簿汇总。负荷积分不能直接当作用电量。", file
             )
             self.add(p, rec["sha256"], "逐时工作簿", root)
+        elif rec.get("module") == "SEDU" and rec.get("state") == "noise_checked":
+            import noise_report
+
+            m = "SEDU"
+            outputs = rec["outputs"]
+            noise_report.collect(self, rec, run, file)
         elif rec.get("module") == "CEEB" and rec.get("state") == "carbon_checked":
             import carbon_data as carbon
             from carbon_report import csv_content, native_files, source
