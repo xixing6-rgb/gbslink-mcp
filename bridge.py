@@ -102,6 +102,10 @@ def submit(sid,code,run=False):
  latest=next((x for x in sessions() if x['id']==sid),None)
  if not latest or any(latest.get(k)!=entry.get(k) for k in ('state','pid','started','module','dwg','host_verified')):
   raise ValueError('会话或图纸已改变，未派发')
+ from cad_runtime import HINTS,check_session
+ unavailable=check_session(entry['pid'],Path(entry['dwg']))
+ if unavailable:
+  return dict(state=unavailable,dispatched=False,reason=HINTS[unavailable])
  save(BUS/(jid+'.json'),entry)
  tmp=BUS/(jid+'.tmp')
  tmp.write_text('\t'.join([m,jid,code]),encoding='ascii')

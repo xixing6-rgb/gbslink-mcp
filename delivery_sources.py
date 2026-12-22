@@ -18,12 +18,19 @@ from verify_package import ALLOWED, MAX_BYTES, MAX_INPUTS, MAX_ITEMS, SHA, ensur
 
 MODULE = re.compile("[A-Z]{3,6}")
 CHART_NAMES = {
+    "CEEB": r"carbon\.(?:svg|png)|carbon_(?:comparison|breakdown|lighting)\.csv|carbon_(?:design|reference)\.(?:esr|nr)",
     "BECH": r"annual\.(?:svg|png)|(?:hourly|monthly)\.csv",
     "BPV": r"pv\.(?:svg|png)|pv_(?:hourly|monthly|word_months|word_years)\.csv",
     "VENT": r"wind_(?:speed|pressure|residuals)(?:_limit_[0-9]{1,4})?\.(?:svg|png|csv)|section_[0-9]{10}[ASW]\.csv",
     "SUN": r"sun_labels(?:_[0-9]{2})?\.(?:svg|png)|(?:labels|grid_[0-9]{2}|positions|counts)\.csv",
 }
 TITLES = {
+    "carbon": "运行碳排放对比",
+    "carbon_comparison": "设计与参照强度",
+    "carbon_breakdown": "运行排放分项",
+    "carbon_lighting": "照明逐月复核",
+    "carbon_design": "设计建筑原生数据",
+    "carbon_reference": "参照建筑原生数据",
     "annual": "全年冷热负荷",
     "hourly": "逐时负荷",
     "monthly": "逐月汇总",
@@ -216,17 +223,33 @@ class Collector:
         ensure(p.parent == root and p.suffix.lower() in (".xlsx", ".xls", ".docx"), "原生报告目录或格式异常")
         self.pin(p, data["report"]["sha256"])
         ensure(p.stat().st_size == data["report"]["bytes"], "原生报告大小不符")
+        if m == "CEEB":
+            import carbon_data
+            import native_report
+
+            verified = native_report.verify(p, "CEEB")
+            ensure(not verified["carbon_totals"].get("review_reference"),
+                   "碳排参照强度非正，不能作为有效降碳结果归档")
+            if data.get("calculate") and data.get("stages") == ["LJ_TPJS", "LJ_TPBG"]:
+                ensure(data["report"].get("carbon_totals_checked") is True, "碳排联合计算缺少复核记录")
+                carbon_data.confirm_report(path, data, verified)
+                for name, sha in data["carbon_sources"].items():
+                    self.pin(carbon_data.folder(path) / name, sha)
+            data = dict(data, report={**data["report"], **verified})
         return data
 
     def report(self, run, file):
         data = self.original(run)
         p = Path(data["report"]["path"])
         excel = p.suffix.lower() in (".xlsx", ".xls")
+        note = "原生逐时表，已核对时序。" if excel else "原生报告任务，已核对正文。"
+        if data["module"] == "CEEB" and data["report"].get("native_conclusion") == "不满足":
+            note += "斯维尔报告的运行碳排放结论为不满足，请保留原文说明。"
         self.start(
             run,
             data["module"],
             "原生报告",
-            "原生逐时表，已核对时序。" if excel else "原生报告任务，已核对正文。",
+            note,
             file,
         )
         self.add(p, data["report"]["sha256"], "原生 Excel" if excel else "原生 Word", file.parent)
@@ -263,12 +286,22 @@ class Collector:
             note = "源文稿来自已核验的原生报告任务。"
             if m == "BPV" and orig.get("economics_warning"):
                 note += "原生软件提示经济效益极低，请保留原文警告。"
+            if m == "CEEB" and orig["report"].get("native_conclusion") == "不满足":
+                note += "斯维尔报告的运行碳排放结论为不满足，请保留原文说明。"
         else:
             root = drawing.parent
             ensure(src.parent == root and src.suffix.lower() == ".docx", "既有文稿必须在对应工作图目录")
             note = "源文稿为工作图旁的既有 Word，生成步骤未绑定到此任务。"
         ensure(src.suffix.lower() == ".docx", "需要 DOCX 转换源")
         safe_file(src, root)
+        if m == "CEEB" and not rr:
+            import native_report
+
+            verified = native_report.verify(src, "CEEB")
+            ensure(not verified["carbon_totals"].get("review_reference"),
+                   "碳排参照强度非正，不能作为有效降碳结果归档")
+            if verified.get("native_conclusion") == "不满足":
+                note += "斯维尔报告的运行碳排放结论为不满足，请保留原文说明。"
         p = file.parent / (src.stem + ".pdf")
         ensure(Path(rec["report"]["path"]) == p, "PDF 必须属于当前转换目录")
         if rec is not initial:
@@ -406,6 +439,39 @@ class Collector:
                 run, m, "逐时负荷重绘", "逐时冷热负荷由源工作簿汇总。负荷积分不能直接当作用电量。", file
             )
             self.add(p, rec["sha256"], "逐时工作簿", root)
+        elif rec.get("module") == "CEEB" and rec.get("state") == "carbon_checked":
+            import carbon_data as carbon
+            from carbon_report import csv_content, native_files, source
+
+            m = "CEEB"
+            rid = b.valid(rec["report_run"])
+            original = self.original(rid, m)
+            current, pair = source(rid)
+            ensure(all(rec.get(k) == v for k, v in current.items()), "碳排数据与复核图表回执不符")
+            root = carbon.folder(Path(original["drawing"]))
+            for name, digest in current["sources"].items():
+                self.pin(root / name, digest)
+            outputs = rec["outputs"]
+            expected = csv_content(current, pair)
+            names = {Path(a["file"]).name for a in outputs}
+            raw = native_files(pair)
+            if rec.get("include_native_data") is True:
+                ensure(raw.keys() <= names, "碳排原始文件组不完整")
+                for name, (_, sha) in raw.items():
+                    self.pin(folder / name, sha)
+            else:
+                ensure(not names.intersection(raw), "未选择附带原始文件")
+            if names.intersection(expected):
+                ensure(set(expected) <= names and all(
+                    self.pin(folder / name) == hashlib.sha256(content).hexdigest()
+                    for name, content in expected.items()
+                ), "碳排数据与复核图表回执不符")
+            note = (
+                f"降碳比例在原生 Word 中为 {current['word_percent']:.2f}%，按原始值复算为 "
+                f"{current['reduction_percent']:.2f}%。原报告结论为{current['native_conclusion']}。"
+                "已核对两套结果与分项。图表由 GBSLink 绘制。"
+            )
+            self.start(run, m, "运行碳排放复核", note, file)
         elif rec.get("hourly_verified") is True and "capacity_kwp" in rec:
             m = "BPV"
             outputs = rec["outputs"]

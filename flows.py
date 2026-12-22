@@ -189,7 +189,7 @@ def attach(d,a,p):
             except subprocess.TimeoutExpired:why='com_timeout_unconfirmed'
             attempted=why not in ('module_not_ready','com_unavailable_com_error','waiting_login')
             a['connection']=why
-            if why in ('license_missing','different_plugin_loaded','another_drawing_active','com_host_mismatch','host_not_unique','operator_required','dialog_open','compile_required'):
+            if why in ('license_missing','license_disconnected','different_plugin_loaded','another_drawing_active','com_host_mismatch','host_not_unique','operator_required','dialog_open','compile_required'):
                 break
         update(d,a,'waiting_session' if attempted or s else 'waiting_login',
                note='等待授权和正确副本就绪。不会取消当前命令或操作登录窗口。')
@@ -251,7 +251,10 @@ def native(d,a,p):
         if stopped(d,a):return
         if cmd!='PING' and cmd not in h.profile(p['module'])['installed_actions']:raise ValueError('命令不可用')
         update(d,a,'dispatching',command=cmd,note='按命令回执推进，计划参数尚未核实。')
-        jid=b.submit(s['id'],cmd,True)['job']
+        receipt=b.submit(s['id'],cmd,True)
+        if receipt.get('dispatched') is False:
+            return update(d,a,'connection_blocked',connection=receipt['state'],note=receipt['reason'])
+        jid=receipt['job']
         a['jobs'].append(jid)
         while not stopped(d,a):
             record=b.status(jid)

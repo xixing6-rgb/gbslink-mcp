@@ -31,6 +31,10 @@ def connect(module, drawing):
     if any(p.name.lower()=='gbslink.dll' and p!=dll for p in mapped):
         return 'different_plugin_loaded'
     state = window_state(pid, target)
+    if state.get("license_disconnected"):
+        import cad_notice
+        cad_notice.persist(pid)
+        return "license_disconnected"
     if state.get("license_missing"):return "license_missing"
     if state["login"]:return "waiting_login"
     if state["protected"]:return "operator_required"

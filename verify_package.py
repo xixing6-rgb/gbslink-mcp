@@ -22,7 +22,7 @@ SHA = re.compile("[a-f0-9]{64}")
 MODULES = set("SUN DALI VENT BPV BECS BESI BECH CEEB ITES TERA PHES SEDU SPON".split())
 ALLOWED = {
     "." + s
-    for s in "doc docx xls xlsx pdf dwg dxf jpg jpeg bmp wmf svg png xml csv dat res db db3 yyfx zrswb out hrpsysbin spld esr cpf rhs sysmap".split()
+    for s in "doc docx xls xlsx pdf dwg dxf jpg jpeg bmp wmf svg png xml csv dat res db db3 yyfx zrswb out hrpsysbin spld esr nr beecres cpf rhs sysmap".split()
 }
 
 

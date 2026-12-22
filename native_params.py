@@ -499,16 +499,18 @@ def capabilities(module):
     calculation = report_route(m, actions, True)
     formats = ["excel","word"] if m == "BECH" else ["word"]
     # Only mark combinations with verified real reports, never just a matching menu.
-    sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES")
+    sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES", "CEEB")
     return dict(parameters=dialogs, expected_required_for=["apply", "roundtrip", "submit"],
                 report=dict(command=REPORTS[m], menu_detected=report_menu["matched"],
                             menu=report_menu, calculation_route=calculation,
                             calculate_command=calculation[0]["command"] if calculation else None,
                             calculate_required=m == "PHES",
                             calculate_menu_detected=bool(calculation) and all(x["matched"] for x in calculation),
-                            calculate_experimental=m=="BPV",
+                            calculate_experimental=m in ("BPV", "CEEB"),
                             requires_weather_site_for_calculation=m=="BPV",
                             continuous_bpv_sample=m=="BPV",
+                            continuous_ceeb_sample=m=="CEEB",
+                            carbon_scope="公共建筑快速计算，独立新副本，保留原生能耗可选项" if m=="CEEB" else "",
                             sponge_overview={k: caption for k, (_, caption) in SPONGE_FIELDS.items()}
                             if m == "SPON" else {},
                             report_image_formats=["png", "jpeg", "bmp"],
@@ -583,6 +585,11 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
         from cad_runtime import doctor, launch, HINTS
         check = doctor(module, str(previous))["modules"][0]
         state = check["state"]
+        if state == "license_disconnected":
+            import cad_notice
+
+            cad_notice.persist(check["pids"][0])
+            return dict(**profile, state=state, reason=HINTS[state], dispatched=False)
         if after_report:
             if state not in ("ready", "loaded"):
                 return dict(**profile, state=state, reason=HINTS[state])
@@ -622,18 +629,26 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
             )
         except subprocess.TimeoutExpired:
             state = doctor(module, str(path))["modules"][0]["state"]
-            if state in ("license_missing", "waiting_login", "operator_required", "missing_shx", "dialog_open"):
+            if state in ("license_missing", "license_disconnected", "waiting_login", "operator_required", "missing_shx", "dialog_open"):
                 return dict(**profile, state=state, reason=HINTS[state])
             return dict(**profile, state="unconfirmed", reason="连接超时，未重发，请检查登录或插件提示")
 
 
 def attach(module, path, ignore_missing_shx=False, warnings=None):
     import psutil
+    import native_tasks
+    from cad_runtime import HINTS, check_session
+
+    (pid,) = hosts(module)
+    unavailable = check_session(pid, path)
+    if unavailable:
+        raise native_tasks.HostUnavailable(unavailable, HINTS[unavailable])
 
     doc = document(module, path, True, ignore_missing_shx, warnings)
     if doc.GetVariable("CMDACTIVE"):
         raise ValueError("CAD 正忙")
-    (pid,) = hosts(module)
+    if hosts(module) != [pid]:
+        raise ValueError("宿主进程已切换，未重发指令")
     required = {"SUN": "Sunlight", "DALI": "DaliSet", "VENT": "Vent","SPON":"Sponge","BPV":"Sunlight","TERA":"Tera","SEDU":"Sound"}.get(module,"SetBECS")
     target = b.SUITE / (module + "2025") / "SysZ21X64" / ("swr_" + required + ".zrx")
 

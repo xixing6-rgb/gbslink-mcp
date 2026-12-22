@@ -202,6 +202,21 @@ def register(server):
 
     @server.tool()
     @explain
+    def native_carbon_analysis(report_run:str,export_csv:bool=False,export_board:bool=False,
+                               include_native_data:bool=False)->dict:
+        """复核 CEEB 公共建筑快速计算的 Word 和设计、参照两套 ESR 与 NR。需本机联合计算回执。可导出三份 CSV、展板 SVG 和 PNG。include_native_data 另附四份原始文件，可能含工程信息。保留降幅差异和原生不满足结论，不启动 CAD。"""
+        from carbon_report import analysis
+        return analysis(report_run,export_csv,export_board,include_native_data)
+
+    @server.tool()
+    @explain
+    def native_carbon_resume(run:str,execute:bool=False)->dict:
+        """仅接续 15 分钟内 CEEB 的 LJ_TPJS 成果探测中断，原副本已显示结果时，核对两组数据。默认预览，执行只关闭已核实的只读结果页，不重发 CAD 命令。"""
+        from native_carbon import resume_result
+        return resume_result(run,execute)
+
+    @server.tool()
+    @explain
     def native_artifact_status(run:str)->dict:
         """查询成果扫描任务，不重发 CAD 命令。"""
         import artifact_tools
@@ -212,7 +227,7 @@ def register(server):
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
                       report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False,
                       sponge_overview:dict[str,str]|None=None)->dict:
-        """异步请求原生报告。预览 route 核对菜单。CEEB 的 Word 用 LJ_TPBG。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
+        """异步请求原生报告。预览 route 核对菜单。CEEB 的 Word 用 LJ_TPBG，calculate=true 仅限无旧结果的公共建筑快速计算副本，补算负荷并沿用能耗可选项。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
         import native_report as reports
         return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview)
 

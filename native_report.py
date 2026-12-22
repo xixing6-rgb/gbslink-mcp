@@ -52,7 +52,10 @@ def verify(file, module, settings=None):
             raise ValueError("缺少 Word 正文")
         files = ["word/document.xml"]
         words = []
-        images = sum(i.startswith("word/media/") for i in z.namelist())
+        images = sum(
+            item.filename.startswith("word/media/") and not item.is_dir() and item.file_size > 0
+            for item in z.infolist()
+        )
         for name in files:
             raw = z.read(name)
             if b"<!DOCTYPE" in raw:
@@ -68,6 +71,10 @@ def verify(file, module, settings=None):
         extra = template_check(module, text)
         if module == "CEEB":
             extra.update(carbon(root))
+            if extra["carbon_totals"].get("review_reference"):
+                extra["data_warning"] = "参照强度非正，不能据此判断降碳比例。请在新副本上核对负荷和能耗。"
+            if "建筑运行碳排放指标不满足" in text:
+                extra["native_conclusion"] = "不满足"
         if module == "BPV":
             from native_pv import report_match
             from pv_tables import compare
@@ -400,13 +407,13 @@ def config(m, calculate):
         raise ValueError("模块错误")
     route = report_route(m, b.CAT[m]["actions"], calculate)
     if calculate and not route:
-        raise ValueError("仅 ITES、PHES、BECH、BPV 有联合计算入口")
+        raise ValueError("仅 ITES、PHES、BECH、BPV、CEEB 有联合计算入口")
     if m == "PHES" and not calculate:
         raise ValueError("PHES 需显式允许随报告计算负荷和能耗")
     for item in route:
         if not item["matched"]:
             raise ValueError(report_menu_error(m, item))
-    # The preliminary BPV stages have their own checked dispatchers.
+    # BPV and CEEB use verified preliminary stages before dispatching the report.
     return route[-1]["command"]
 
 
@@ -441,6 +448,11 @@ def _run_bound(out, r):
         r["updated"] = time.time()
         b.save(out / "report.json", r)
 
+    if m == "CEEB" and r["calculate"]:
+        import native_carbon
+
+        native_carbon.calculate(out, r, save, Path(__file__).resolve())
+        r["state"] = "dispatching"
     if m == "BPV":
         import native_pv as pv
 
@@ -550,6 +562,10 @@ def _run_bound(out, r):
                         if pv.read_results(path, True)[0]["sources"] != r["pv_sources"]:
                             raise ValueError("光伏文件在报告导出过程中已改变")
                         evidence["pv_totals_checked"] = True
+                    if m == "CEEB" and r["calculate"]:
+                        import carbon_data
+
+                        carbon_data.confirm_report(path, r, evidence)
                     r.update(state="exported", report=evidence, export_verified=True, ended=time.time())
                     # Only release the modeless browser created by this task after a verified export.
                     if m == "BECH":
@@ -588,6 +604,19 @@ def read(run):
 def status(run, inspect_files=False):
     """Describe the original job. A late or unrelated document never upgrades its receipt."""
     rec = read(run)
+    if rec.get("module") == "CEEB" and rec.get("export_verified") and rec.get("state") == "exported":
+        import carbon_data
+
+        try:
+            current = verify(Path(rec["report"]["path"]), "CEEB")
+            if current["sha256"] != rec["report"]["sha256"]:
+                raise ValueError("碳排文稿在复核时发生变化")
+            rec["report"].update(current)
+            if rec.get("calculate") and rec["report"].get("carbon_totals_checked"):
+                carbon_data.confirm_report(h.case_path("CEEB", rec["drawing"]), rec, current)
+                rec["carbon_sources_current"] = True
+        except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile):
+            rec["carbon_sources_current"] = False
     rec["monitor"] = progress.describe(rec)
     if inspect_files:
         rec["file_check"] = progress.inspect_files(rec, n.ROOT)
@@ -641,6 +670,14 @@ def start(
             scope="碳排放报告书。使用当前副本已有结果，不触发专篇插图，不代选计算标准。",
             menu_label="报告书",
         )
+        if calculate:
+            import carbon_data
+
+            carbon_data.require_empty(path)
+            r.update(
+                scope="试验功能，仅适配公共建筑快速计算。全新副本，补算负荷，沿用能耗可选项，不更改标准。核对两套原生结果后另发报告书。",
+                stages=["LJ_TPJS", "LJ_TPBG"],
+            )
     if m == "SPON":
         r["sponge_overview"] = overview
         r["overview_fields"] = {k: t for k, (_, t) in sponge_profile.FIELDS.items()}
@@ -673,6 +710,10 @@ def main(op, run):
         except Exception as exc:
             r.update(state="blocked", reason=str(exc)[:240], ended=time.time())
             b.save(out / "report.json", r)
+    elif op == "ceeb_send" and r["state"] == "working":
+        import native_carbon
+
+        native_carbon.send(out, r)
     elif op == "dispatch" and r["state"] == "dispatching":
         m = r["module"]
         path = h.case_path(m, r["drawing"])
@@ -680,6 +721,14 @@ def main(op, run):
         command = config(m, r["calculate"])
         if command != r["command"] or h.digest(path) != r["drawing_sha256"]:
             raise ValueError("派发前身份发生变化")
+        if m == "CEEB" and r["calculate"]:
+            import carbon_data
+
+            if (not all((out / ("ceeb-" + k + ".once")).is_file()
+                        for k in ("send", "load", "energy", "result"))
+                    or carbon_data.read_pair(path, r["carbon_started"])["sources"] != r["carbon_sources"]):
+                raise ValueError("碳排报告前的阶段或计算文件不完整")
+        (out / "report-send.once").touch(exist_ok=False)
         doc.SendCommand(command + "\n")
         prompt = str(doc.GetVariable("LASTPROMPT"))
         if m == "BPV" and prerequisite(m, prompt):

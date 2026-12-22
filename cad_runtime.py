@@ -13,6 +13,7 @@ import psutil
 
 import bridge as b
 import cad_binding
+import cad_notice
 from host_identity import installed_shortcuts, scan_cad
 from suite_profiles import REPORTS, report_route
 
@@ -47,6 +48,7 @@ HINTS = {
     "host_not_unique": "有多个同模块进程。请保留目标副本所在会话，避免重复启动。",
     "waiting_login": "仅在厂商软件中完成登录，随后查询原任务或重查就绪状态。",
     "license_missing": "厂商提示找不到该产品授权信息。请核对该模块、版本与账号授权，必要时联系授权管理员。已停止，不重试登录。",
+    "license_disconnected": "当前模块提示网络服务断开或未发现网络服务。请保留工作，检查服务后从厂商入口重新打开该模块并登录。未重发命令。",
     "operator_required": "存在授权或安全提示。请在软件内核实，保留当前安全设置。",
     "dialog_open": "原生窗口仍在等待或计算。请查原任务，勿重复派发。",
     "missing_shx": "当前副本缺少文字或符号字体。可先补齐 SHX，或仅在本次测试中忽略。勿勾选永久记住。",
@@ -176,7 +178,26 @@ def window_state(pid, path=None):
     gui.EnumWindows(check, None)
     if info["login"] and any(product_message(pid, w) for w in notices):
         info["license_missing"] = True
+    if (info["main_hwnd"] and not any(info.get(k) for k in ("login", "protected", "modal"))
+            and cad_notice.disconnected(pid, info["main_hwnd"])):
+        info["license_disconnected"] = True
     return info
+
+
+def check_session(pid, path):
+    """Gate a live plugin submit too, even if it already has a ready heartbeat."""
+    current = window_state(pid, path)
+    for flag, state in (
+        ("license_missing", "license_missing"),
+        ("license_disconnected", "license_disconnected"),
+        ("login", "waiting_login"),
+        ("protected", "operator_required"),
+    ):
+        if current.get(flag):
+            if state == "license_disconnected":
+                cad_notice.persist(pid)
+            return state
+    return None
 
 
 def classify(installed, ids, window, missing, conflict=False, ready=False, busy=False):
@@ -188,6 +209,8 @@ def classify(installed, ids, window, missing, conflict=False, ready=False, busy=
         return "host_not_unique"
     if window.get("license_missing"):
         return "license_missing"
+    if window.get("license_disconnected"):
+        return "license_disconnected"
     if window.get("login"):
         return "waiting_login"
     if window.get("protected"):
@@ -240,7 +263,7 @@ def describe(m, ids, path, sessions, identity):
     state = classify(installed, ids, window, missing, conflict, ready, busy)
     if state == "not_running" and launch_pending(m):
         state = "launch_pending"
-    if error and state not in ("license_missing", "waiting_login", "operator_required"):
+    if error and state not in ("license_missing", "license_disconnected", "waiting_login", "operator_required"):
         state = "unavailable"
     return dict(
         module=m,
@@ -264,6 +287,11 @@ def describe(m, ids, path, sessions, identity):
 
 def report_stage(m, code, prompt):
     """Only recognize known status text. Never return model data or raw command prompts."""
+    if m == "CEEB" and code == "LJ_BSBB" and prompt.strip() in (
+        "确定插入点（左下角）或 [参考点(R)]<退出>:",
+        "确定插入点（左下角）或 [参考点(R)]<退出>：",
+    ):
+        return "ceeb_insertion_prompt"
     if m == "CEEB" and code == "LJ_BSBB" and re.fullmatch(
         r'正在输出"参照建筑建筑总碳排放kgCO2_m2_a"，请稍候\.\.\.\s+[+-]?[0-9]{1,12}\.[0-9]{2}',
         prompt.strip(),
@@ -303,7 +331,7 @@ def busy_probe(m, path, row):
             row["state"] = "busy"
             row["next_step"] = HINTS["busy"]
             if (m == "CEEB" and status["menu"] == "LJ_BSBB"
-                    and status.get("stage") == "ceeb_reference_carbon"):
+                    and status.get("stage") in ("ceeb_reference_carbon", "ceeb_insertion_prompt")):
                 row["cad_stage"] = status["stage"]
                 row["cad_stage_source"] = "LASTPROMPT"
                 row["cad_prompt_verified"] = False
@@ -311,6 +339,11 @@ def busy_probe(m, path, row):
                     "正在执行碳排专篇。LASTPROMPT 只记录了上一条输出，当前可能在等待 CAD 插入点。"
                     "请核对原图的实际提示，勿重发或盲输坐标。Word 报告书另用 LJ_TPBG。"
                 )
+                if row["cad_stage"] == "ceeb_insertion_prompt":
+                    row["next_step"] = (
+                        "碳排专篇最近一次提示要求左下角插入点。先在副本上核实当前提示与位置，"
+                        "不要把专篇当作 Word 或自动重发。报告书入口为 LJ_TPBG。"
+                    )
     except (ValueError, KeyError, OSError, subprocess.TimeoutExpired):
         row["cad_idle"] = None
         row["next_step"] = "尚未读到空闲状态，请查原任务和图纸。未重发命令。"

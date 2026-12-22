@@ -35,6 +35,8 @@ KINDS = {
         ".hrpsysbin",
         ".spld",
         ".esr",
+        ".nr",
+        ".beecres",
         ".log",
         ".cpf",
         ".rhs",
@@ -157,6 +159,13 @@ def validate_file(path, module=""):
         elif ext == ".wmf":
             if head[:4] not in (b"\xd7\xcd\xc6\x9a", b"\x01\x00\x00\x00", b"\x01\x00\x09\x00"):
                 raise ValueError("WMF 文件头异常")
+        elif ext in (".nr", ".beecres") or (module == "CEEB" and ext == ".esr"):
+            import carbon_data
+
+            if module != "CEEB":
+                raise ValueError("该文件仅适用于 CEEB")
+            carbon_data.check_file(path)
+            level = "ceeb_xml"
         elif ext == ".xml":
             from native_pv import xml
 

@@ -124,6 +124,10 @@ def pin(module, path, report=False):
     from cad_runtime import doctor
 
     info = doctor(module, str(path))["modules"][0]
+    if info["state"] == "license_disconnected":
+        import cad_notice
+
+        cad_notice.persist(info["pids"][0])
     if info["state"] not in ("ready", "loaded"):
         raise HostUnavailable(info["state"], info["next_step"])
     if report and info["report_components_missing"]:
@@ -136,9 +140,15 @@ def pin(module, path, report=False):
 
 def same_host(host, module):
     from cad_connect import hosts
+    import cad_notice
 
     if hosts(module) != [host["pid"]] or abs(psutil.Process(host["pid"]).create_time() - host["born"]) > 0.01:
         raise ValueError("宿主进程已切换，未重发指令")
+    if cad_notice.disconnected(host["pid"], host["hwnd"]):
+        from cad_runtime import HINTS
+
+        cad_notice.persist(host["pid"])
+        raise HostUnavailable("license_disconnected", HINTS["license_disconnected"])
 
 
 def idle_document(host, module, path):
@@ -159,7 +169,9 @@ def owned_client(cmd, run, script):
     """Match an exact Python command, including Windows' venv launcher child."""
     if len(cmd) < 4 or Path(cmd[0]).name.lower() not in ("python.exe", "pythonw.exe", "python", "python3"):
         return False
-    if cmd[-1] != run or cmd[-2] not in ("execute", "dispatch", "pv_send", "pv_select"):
+    if cmd[-1] != run or cmd[-2] not in ("execute", "dispatch", "pv_send", "pv_select", "ceeb_send"):
+        return False
+    if cmd[-2] == "ceeb_send" and Path(cmd[-3]) != b.BASE / "native_report.py":
         return False
     return Path(cmd[-3]) in {Path(script).resolve(), b.BASE / "native_pv.py"} and cmd[1:-3] in (
         [],

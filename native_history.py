@@ -58,6 +58,7 @@ _DONE = {
     "exported",
     "rechecked",
     "hourly_checked",
+    "carbon_checked",
     "files_captured",
     "pong",
     "command_ended",
@@ -201,6 +202,8 @@ def _state_cad(reader, path, rec):
 
 
 def _chart(rec, path):
+    if rec.get("module") == "CEEB" and rec.get("state") == "carbon_checked":
+        return "CEEB", "carbon", rec["report_run"]
     if path.name == "result.json" and "total_labels" in rec:
         return "SUN", "sun_labels", ""
     if rec.get("module") == "BECH" and rec.get("hourly_verified") is True:
@@ -233,6 +236,9 @@ def _candidate(kind, rec, state, subtype):
 
 
 def _incomplete(kind, subtype, rec, path):
+    if kind == "report" and rec.get("module") == "CEEB":
+        if rec.get("report", {}).get("carbon_totals", {}).get("review_reference"):
+            return "carbon_reference_not_positive"
     if kind == "chart":
         if Path(rec.get("summary", "")) != path:
             return "chart_path_missing"

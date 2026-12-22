@@ -9,6 +9,10 @@ import handoff as h
 
 _ACTIVE = {"queued", "starting", "dispatching", "working", "waiting_document"}
 _PHASES = {
+    "carbon_start": "正在启动碳排计算",
+    "carbon_load": "已请求计算负荷，等待设计和参照结果",
+    "carbon_energy": "沿用原图能耗可选项，等待原生碳排结果",
+    "carbon_results": "已核对结果页和两组原生数据，等待返回图纸",
     "preparing": "检查图纸、工况及已有文稿",
     "command": "等待 CAD 命令返回",
     "dialog": "已处理已知窗口，等待软件继续",
@@ -74,6 +78,13 @@ def describe(rec):
         if info["poll_delayed"]:
             info["next_step"] = "连接器超过 45 秒未记录轮询。核对原窗口和 native_doctor，不要重发。"
     elif state == "exported" and rec.get("export_verified") is True:
+        if rec.get("carbon_sources_current") is False:
+            info["next_step"] = "Word 导出记录仍在，当前碳排文稿或原始文件复核未通过。请保留原件，暂停归档。"
+            return info
+        if (rec.get("module") == "CEEB"
+                and rec.get("report", {}).get("carbon_totals", {}).get("review_reference")):
+            info["next_step"] = "该报告参照强度非正，不能判断降碳比例。先检查原图模型和负荷，在新副本上显式开启 calculate。"
+            return info
         info["next_step"] = "原文稿已导出。需要归档时先用 native_delivery 预览。"
     elif state == "evidence_changed":
         info["next_step"] = "原文稿已改变或缺失，不能按已核验报告交付。"

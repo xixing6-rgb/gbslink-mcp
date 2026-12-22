@@ -604,6 +604,12 @@ def stage_input(operation, run):
 
             time.sleep(0.35)
             w = window_state(r["host"]["pid"], path)
+            if w.get("license_disconnected"):
+                import cad_notice
+                from cad_runtime import HINTS
+
+                cad_notice.persist(r["host"]["pid"])
+                raise ValueError(HINTS["license_disconnected"])
             if w.get("protected") or w.get("login") or w.get("title_match") is False:
                 raise ValueError("窗口变化，停止选取")
             if w.get("modal") or (phase == "obstacles" and not (out / "precision.once").is_file()):
