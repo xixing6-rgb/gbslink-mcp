@@ -1,6 +1,6 @@
 from paths import SUITE
 from pathlib import Path
-import subprocess as sp,numpy as np,time,os,json,math
+import subprocess as sp,numpy as np,time,os,json
 params=json.loads(Path('params.json').read_text())
 root=SUITE/Path('Dali2025/Rad')
 env=dict(os.environ,RAYPATH='.;'+(root/'lib').as_posix())

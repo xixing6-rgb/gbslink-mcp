@@ -13,7 +13,7 @@ import bridge as b
 import handoff as h
 
 ROOT = b.BASE/'studies'
-REPORTS = {'.pdf','.csv','.xlsx','.xls','.docx','.doc','.html'}
+REPORTS = {'.pdf','.csv','.xlsx','.xls','.docx','.doc','.html','.dwg','.dxf'}
 
 
 def location(run):
@@ -169,38 +169,41 @@ def attach(d,a,p):
     m=p['module']
     if stopped(d,a):return
     if not session(p) and not hosts(m) and p['launch']:
-        launcher=b.SUITE/(m+'2025')/(m+'2025Z.exe')
-        if not launcher.is_file() or launcher.resolve()!=launcher:
-            raise ValueError('模块启动程序异常')
+        from cad_runtime import launch
         update(d,a,'waiting_login',note='仅在斯维尔窗口完成登录，MCP 不收取口令。')
-        subprocess.Popen([str(launcher)],cwd=launcher.parent,stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        a['launch_method']=launch(m)
     attempted=False
     deadline=time.monotonic()+300
     while time.monotonic()<deadline and not stopped(d,a):
         s=session(p)
         if s.get('state')=='ready':return s
+        if s.get('state') in ('host_changed','upgrade_required'):
+            a['connection']=s['state']
+            break
         if not s and not attempted and hosts(m):
             update(d,a,'connecting')
             try:
                 out=subprocess.run([sys.executable,'-X','utf8',str(b.BASE/'cad_connect.py'),m,p['drawing']],
-                    timeout=25,stdin=subprocess.DEVNULL,capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+                    timeout=45,stdin=subprocess.DEVNULL,capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
                 why=json.loads(out.stdout)
             except subprocess.TimeoutExpired:why='com_timeout_unconfirmed'
-            attempted=why not in ('module_not_ready','com_unavailable_com_error')
+            attempted=why not in ('module_not_ready','com_unavailable_com_error','waiting_login')
             a['connection']=why
-            if why in ('different_plugin_loaded','another_drawing_active','com_host_mismatch','host_not_unique'):
+            if why in ('license_missing','different_plugin_loaded','another_drawing_active','com_host_mismatch','host_not_unique','operator_required','dialog_open','compile_required'):
                 break
         update(d,a,'waiting_session' if attempted or s else 'waiting_login',
                note='等待授权和正确副本就绪。不会取消当前命令或操作登录窗口。')
         time.sleep(3)
     if not stopped(d,a):
         reason=a.get('connection','')
-        hints={'different_plugin_loaded':'已有其他版本的插件占用该模块，请保留原窗口，等旧会话结束后再使用新版。',
+        hints={'upgrade_required':'已检测到旧版插件心跳。请在保存工作、关闭旧会话后运行 01-setup.cmd 并重新绑定。',
+               'host_changed':'当前插件心跳与进程、启动时刻或工作图纸不匹配。',
+               'different_plugin_loaded':'已有其他版本的插件占用该模块，请保留原窗口，等旧会话结束后再使用新版。',
                'another_drawing_active':'已有其他图纸打开，保持现状。等当前工作结束再连接。',
                'com_host_mismatch':'COM 指向其他模块，未向该窗口发送指令。',
                'host_not_unique':'找不到唯一的对应模块进程。请核对模块。'}
-        update(d,a,'connection_blocked',note=hints.get(reason,'核对登录与连接。必要时打开测试副本，NETLOAD 本版插件并输入 GBS'+m+'。')+'尚未派发业务命令。')
+        from cad_runtime import HINTS
+        update(d,a,'connection_blocked',note=hints.get(reason,HINTS.get(reason,'核对登录与连接。必要时打开测试副本，NETLOAD 本版插件并输入 GBS'+m+'。'))+'尚未派发业务命令。')
 
 
 def collect(d,a,p):
@@ -208,6 +211,7 @@ def collect(d,a,p):
     old=b.read(d/'before.json')
     current=b.files(folder)
     changed={f:s for f,s in current.items() if old.get(f)!=s and Path(f).suffix.lower() in REPORTS
+             and Path(f)!=Path(p['drawing'])
              and s[1]/1e9 >= a['history'][0][1]-2
              and not Path(f).name.startswith(('~','.')) and 0<s[0]<=250_000_000}
     if not changed:return False
@@ -274,7 +278,7 @@ def main(run):
     a=b.read(d/'run.json')
     try:
         import msvcrt
-        with (d/'started').open('x') as marker:
+        with (d/'started').open('x'):
             update(d,a,'queued',pid=os.getpid(),born=psutil.Process().create_time())
             p=b.read(d/'plan.json')
             if p['mode']=='cad':

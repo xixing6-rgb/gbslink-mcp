@@ -1,4 +1,3 @@
-from pathlib import Path
 import bridge as b
 import flows
 import handoff as h
@@ -6,9 +5,16 @@ import handoff as h
 
 def register(server):
     @server.tool()
+    def native_doctor(module:str="",drawing:str="")->dict:
+        """只读诊断安装、模块进程与包身份、登录阻塞、组件、窗口及绑定。可指定模块及 cases 内 DWG，不启动 CAD。"""
+        from cad_runtime import doctor
+        return doctor(module,drawing,probe=True)
+
+    @server.tool()
     def native_profile(module:str)->dict:
         """原生参数键、可用菜单与预期产物。按现场实际菜单挑选命令。"""
-        return h.profile(module)
+        import native_params
+        return dict(h.profile(module), automation=native_params.capabilities(module))
 
     @server.tool()
     def native_run(module:str,drawing:str,commands:list[str],scenario:str,parameters:dict[str,str],
@@ -124,10 +130,10 @@ def register(server):
         return vent_native.recover(run,case,execute)
 
     @server.tool()
-    def native_prepare(module:str,drawing:str,execute:bool=False)->dict:
-        """启动已安装的 SUN/DALI/VENT，登录后再次调用。仅自动打开空白新会话内的测试副本，按需加载本地参数插件。"""
+    def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False)->dict:
+        """通过已核对的厂商快捷方式启动模块。就绪后再次调用，仅在空白会话打开目标副本。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
         import native_params
-        return native_params.prepare(module,drawing,execute)
+        return native_params.prepare(module,drawing,execute,ignore_missing_shx)
 
     @server.tool()
     def native_artifact_scan(module:str,drawing:str,kinds:str="all",command:str="",execute:bool=False,timeout_s:int=300)->dict:
@@ -136,10 +142,16 @@ def register(server):
         return artifact_tools.start(module,drawing,kinds,command,execute,timeout_s)
 
     @server.tool()
-    def native_pdf_export(module:str,drawing:str,execute:bool=False)->dict:
-        """把已核验的原生 Word 报告经 WPS 无鼠标导出 PDF，并核验 PDF 头和结束标记。"""
+    def native_pdf_export(module:str,drawing:str,execute:bool=False,report_run:str="")->dict:
+        """将副本目录唯一的 Word 或指定 native_report 任务的 Word 经 WPS 转为 PDF，另存并检查页数与页面尺寸。"""
         import artifact_tools
-        return artifact_tools.export_pdf(module,drawing,execute)
+        return artifact_tools.export_pdf(module,drawing,execute,report_run)
+
+    @server.tool()
+    def native_artifact_collect(run:str)->dict:
+        """复查 native_artifact_scan 或 native_pdf_export 的延迟文件，保留原记录，不重算或重发命令。"""
+        import artifact_tools
+        return artifact_tools.recollect(run)
 
     @server.tool()
     def native_artifact_status(run:str)->dict:
@@ -148,10 +160,23 @@ def register(server):
         return artifact_tools.status(run)
 
     @server.tool()
-    def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False)->dict:
-        """异步请求当前 cases 副本的斯维尔原生报告，默认预览。PHES 须 calculate=true，ITES 可选全图计算。仅核验新 Office 文档，不代表计算有效。"""
+    def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
+                      report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False)->dict:
+        """异步请求原生报告。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 新算为实验功能，需空白结果目录与 weather_site。经济效益极低时默认停止，如确需保留警告出报告则显式传 export_despite_pv_warning。"""
         import native_report as reports
-        return reports.start(module,drawing,execute,calculate)
+        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning)
+
+    @server.tool()
+    def native_annual_load(drawing:str,filename:str="",report_run:str="",export_csv:bool=False,export_board:bool=False)->dict:
+        """复核 BECH 逐时 Excel 的时间、单位、全年数据和月统计。输入同目录工作簿或原生报告任务号。可另存两份 CSV 和月耗量、峰值日与逐时分布图（SVG，有微软雅黑时另出 PNG）。"""
+        import native_excel
+        return native_excel.annual(drawing,filename,report_run,export_csv,export_board)
+
+    @server.tool()
+    def native_pv_yield(drawing:str,report_run:str="",export_csv:bool=False,export_board:bool=False)->dict:
+        """核对 BPV 同名目录的逐时发电、月总量和衰减。可与同一图纸的已核验 Word 任务交叉检查，另出图和 CSV。无需重新计算。"""
+        import native_pv
+        return native_pv.yield_summary(drawing,report_run,export_csv,export_board)
 
     @server.tool()
     def native_report_status(run:str)->dict:

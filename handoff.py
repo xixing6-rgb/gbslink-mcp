@@ -46,7 +46,8 @@ def profile(module):
     fields, steps, outputs = PROFILES[m]
     return dict(module=m, name=b.CAT[m]['name'], steps=steps, outputs=outputs,
                 required=['场址与真北', '方案及图纸版本', *fields.split('/')],
-                installed_actions={**b.CAT[m]['actions'],**({'GBSSUNCSV':'导出日照结果图层标注'} if m=='SUN' else {})}, native_verified=False)
+                installed_actions={**b.CAT[m]['actions'],**(b.CAD_EXPORTS if b.CAT[m].get('installed') else {}),
+                                   **({'GBSSUNCSV':'导出日照结果图层标注'} if m=='SUN' else {})}, native_verified=False)
 
 
 def digest(path):

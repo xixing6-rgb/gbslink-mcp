@@ -44,7 +44,7 @@ class Workflow(unittest.TestCase):
 
     def test_sequence_capture_and_table(self):
         sid='b'*32
-        (b.BUS/(sid+'.session')).write_text('SUN\t'+str(self.dwg)+'\tready\t\tnow',encoding='utf8')
+        (b.BUS/(sid+'.session')).write_text('SUN\t'+str(self.dwg)+'\tready\t\tnow\t12\t34',encoding='utf8')
         sent=[]
         def ack(jid):
             meta=b.read(b.BUS/(jid+'.json'))
@@ -55,7 +55,7 @@ class Workflow(unittest.TestCase):
                 self.dwg.with_suffix('.sun-'+'f'*32+'.csv').write_text(
                     'handle,x_mm,y_mm,z_mm,label,aci\n1,0,0,0,1+,7\n2,1000,0,0,2,4\n')
             return dict(state='pong' if cmd=='PING' else 'command_ended')
-        with patch.object(b,'status',side_effect=ack),patch.object(time,'sleep'):
+        with patch.object(b,'status',side_effect=ack),patch.object(time,'sleep'),patch.object(b,'_binding_matches',return_value=True):
             flows.native(self.d,self.a,self.plan)
         self.assertEqual(sent,['PING','LJ_RZ_QYFX','GBSSUNCSV'])
         self.assertEqual(self.a['state'],'files_captured')

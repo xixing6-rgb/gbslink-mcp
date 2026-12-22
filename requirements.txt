@@ -1,3 +1,10 @@
 mcp==2.2.0
 psutil==7.2.2
-pywin32>=307; sys_platform=="win32"
+pywin32==312; sys_platform=="win32"
+xlrd==2.0.2
+olefile==0.47
+openpyxl==3.1.5
+defusedxml==0.7.1
+Pillow==13.0.0
+pypdf==7.4.2
+ezdxf==1.4.5

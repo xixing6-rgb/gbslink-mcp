@@ -1,5 +1,5 @@
 """Check the user's actual generated configuration via an independent stdio client."""
-import asyncio,json,os,sys,tomllib,time
+import asyncio,json,sys,tomllib
 from pathlib import Path
 from mcp.client.stdio import stdio_client, StdioServerParameters
 from mcp.client.session import ClientSession
@@ -8,6 +8,7 @@ expected={'native_parameters','native_wind_status','native_wind_recover','native
 expected.update({'workflow_status','workflow_render','workflow_stop','native_run','native_collect','handoff_create','handoff_status',
                  'handoff_return','native_profile','model_audit','project_sungrid','study_run','report_table',
                  'drawing_rules','native_artifacts','native_board','sungrid_board','sun_labels','sun_native_board','native_report','native_report_status','native_artifact_scan','native_artifact_status','native_pdf_export'})
+expected.update({'native_doctor','native_annual_load','native_artifact_collect','native_pv_yield'})
 async def check():
  cfg=tomllib.loads((ROOT/'codex.generated.toml').read_text(encoding='utf8'))['mcp_servers']['gbs_link']
  cfg2=json.loads((ROOT/'mcp.generated.json').read_text(encoding='utf8'))['mcpServers']['gbs_link']
@@ -23,6 +24,8 @@ async def check():
     if result.is_error:raise RuntimeError(result.content)
     return result.structured_content or json.loads(result.content[0].text)
    mods=await call('suite_modules')
+   diagnostics=await call('native_doctor')
+   assert diagnostics['check']=='read_only' and {x['module'] for x in diagnostics['modules']}==set(mods)
    assert len(mods)==13
    active=[m for m,v in mods.items() if v['installed']]
    for m in mods:
@@ -30,6 +33,10 @@ async def check():
     assert len(info['actions'])==mods[m]['actions']
     profile=await call('native_profile',module=m)
     assert profile['required'] and profile['module']==m
+    auto=profile['automation']
+    assert auto['parameters'] and all(d['writable'] for d in auto['parameters'])
+    assert all(d['menu_detected']==(d['command'] in info['actions']) for d in auto['parameters'])
+    assert auto["report"]["menu_detected"]==(auto["report"]["command"] in info['actions'])
    assert (await call('drawing_rules'))['count']==36
    ids=await call('cad_host_identity')
    sessions=await call('cad_sessions')

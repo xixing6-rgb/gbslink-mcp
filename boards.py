@@ -29,7 +29,7 @@ def artifacts(job_id):
     root=b.CASES/m
     dwg=Path(meta['dwg']).resolve()
     if (root.resolve()!=root or not dwg.is_relative_to(root) or dwg.suffix.lower()!='.dwg'
-        or not dwg.is_file() or (meta['code'] not in b.CAT[m]['actions'] and
+        or not dwg.is_file() or (meta['code'] not in b.CAT[m]['actions'] and meta['code'] not in b.CAD_EXPORTS and
                                  (m,meta['code'])!=('SUN','GBSSUNCSV'))):
         raise ValueError('需要已绑定的业务命令及有效 DWG 副本')
     status=b.status(jid)
@@ -38,7 +38,7 @@ def artifacts(job_id):
         for path in status['changed_files']:
             p=Path(path).resolve()
             if not p.is_relative_to(dwg.parent):continue
-            if p.suffix.lower() not in {'.pdf','.csv','.xlsx','.xls','.doc','.docx','.png','.jpg','.jpeg','.bmp','.res','.dwg'}:continue
+            if p.suffix.lower() not in {'.pdf','.csv','.xlsx','.xls','.doc','.docx','.png','.jpg','.jpeg','.bmp','.res','.dwg','.dxf'}:continue
             st=p.stat()
             if not 0<st.st_size<=64*1024**2 or st.st_mtime<meta['submitted']:continue
             with p.open('rb') as f:sha=hashlib.file_digest(f,'sha256').hexdigest()
@@ -116,13 +116,14 @@ def solar_sheet(job_id,title,notes,zone=None):
         return file
     checked('scene.json',rec['input_sha256'])
     data={}
+    points=None
     for key in ['base','full']:
         for season in ['winter','summer']:
             filename=key+'_'+season+'.csv'
             a=np.loadtxt(checked(filename,rec['sha256'][filename]),delimiter=',',skiprows=1,ndmin=2)
             if (a.shape[1]!=40 or not np.isfinite(a).all() or not np.isin(a[:,4:],[0,1]).all()
                 or not np.allclose(a[:,3],a[:,4:].sum(axis=1)/6)):raise ValueError('时间列与累计值不一致')
-            if data and not np.array_equal(points,a[:,:3]):raise ValueError('比较图坐标不一致')
+            if points is not None and not np.array_equal(points,a[:,:3]):raise ValueError('比较图坐标不一致')
             points=a[:,:3]
             data[key,season]=a[:,3:]
     x,y,z=points.T

@@ -1,6 +1,6 @@
 """Synthetic data in a private directory. No native application or result claims."""
+import datetime
 import hashlib
-import json
 import sys
 import tempfile
 import time
@@ -29,7 +29,8 @@ class Boards(unittest.TestCase):
         self.meta=dict(module='SUN',code='LJ_RZ_QYFX',dwg=str(self.dwg),submitted=time.time()-2,before=b.files(self.dwg.parent))
         b.save(b.BUS/(self.jid+'.json'),self.meta)
         self.ack=b.BUS/(self.jid+'.ack')
-        self.ack.write_text('command_ended\tLJ_RZ_QYFX')
+        self.stamp=datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self.ack.write_text('command_ended\tLJ_RZ_QYFX\t'+self.stamp)
         self.csv=self.dwg.with_suffix('.sun-'+'a'*32+'.csv')
         self.csv.write_text('handle,x_mm,y_mm,z_mm,label,aci\n1,0,0,0,1+,2\n2,1000,0,0,3,4\n')
 
@@ -45,6 +46,11 @@ class Boards(unittest.TestCase):
     def test_receipts(self):
         self.assertFalse(boards.artifacts(self.jid)['native_verified'])
         self.assertEqual(len(boards.artifacts(self.jid)['files']),1)
+        self.ack.write_text('command_ended\tLJ_RZ_QYFX\t2000-01-01T00:00:00Z')
+        self.assertEqual(boards.artifacts(self.jid)['state'],'invalid_receipt')
+        self.ack.write_text('command_ended\tLJ_OTHER\t'+self.stamp)
+        self.assertEqual(boards.artifacts(self.jid)['state'],'invalid_receipt')
+        self.assertFalse(boards.artifacts(self.jid)['files'])
         self.ack.write_text('cancelled')
         self.assertFalse(boards.artifacts(self.jid)['files'])
         self.meta['code']='PING'

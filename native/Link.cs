@@ -12,6 +12,12 @@ public class Link : IExtensionApplication {
  static readonly string Home=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),".."));
  static readonly string Bus=Path.Combine(Home,"exchange");
  static readonly UTF8Encoding Utf=new UTF8Encoding(false);
+ static readonly System.Diagnostics.Process Host=System.Diagnostics.Process.GetCurrentProcess();
+ static readonly string HostKey=Host.Id.ToString()+"\t"+Host.StartTime.ToUniversalTime().ToFileTimeUtc().ToString();
+ static bool RightProfile(string name){
+   try{return String.Equals(Convert.ToString(App.GetSystemVariable("CPROFILE")),name+"2025",StringComparison.OrdinalIgnoreCase);}
+   catch(Ex){return false;}
+ }
  static string mod="",sid="",dwg="",task="",cmd="";
  static Document doc;
  static string prior="";
@@ -27,7 +33,7 @@ public class Link : IExtensionApplication {
    if(File.Exists(file)) File.Replace(temp,file,null); else File.Move(temp,file);
  }
  static void Status(string state){
-   Write(sid+".session",mod+"\t"+dwg+"\t"+state+"\t"+task+"\t"+DateTime.UtcNow.ToString("o"));
+   Write(sid+".session",mod+"\t"+dwg+"\t"+state+"\t"+task+"\t"+DateTime.UtcNow.ToString("o")+"\t"+HostKey);
  }
  static void Mark(string state){
    if(task=="")return;
@@ -37,6 +43,23 @@ public class Link : IExtensionApplication {
  }
  static void Finish(string state){
    Mark(state); task="";cmd="";
+ }
+ internal static string ExportPath(string command,string ext){
+   if(doc==null || doc!=App.DocumentManager.MdiActiveDocument || !RightProfile(mod)
+     || task=="" || cmd!=command || !started || doc.Name!=dwg || !File.Exists(dwg))return null;
+   if(!((command=="GBSDWG" && ext==".dwg") || (command=="GBSDXF" && ext==".dxf")))return null;
+   if((File.GetAttributes(dwg)&FileAttributes.ReparsePoint)!=0)return null;
+   for(var dir=new DirectoryInfo(Path.GetDirectoryName(dwg));dir!=null;dir=dir.Parent){
+     if((dir.Attributes&FileAttributes.ReparsePoint)!=0)return null;
+     if(dir.FullName.Equals(Home,StringComparison.OrdinalIgnoreCase))break;
+   }
+   return Path.Combine(Path.GetDirectoryName(dwg),Path.GetFileNameWithoutExtension(dwg)+".gbs-"+task+ext);
+ }
+ internal static void ExportProof(string command,int before,int after,string sha){
+   if(task!="" && cmd==command)Write(task+".drawing",command+"\t"+before+"\t"+after+"\t"+sha);
+ }
+ internal static void ExportFailed(string command){
+   if(task!="" && cmd==command)Finish("export_failed");
  }
  public void Initialize(){ }
  public void Terminate(){Disconnect();}
@@ -52,6 +75,9 @@ public class Link : IExtensionApplication {
  public static void Bind(string m){
    Document d=App.DocumentManager.MdiActiveDocument;
    if(d==null || !Catalog.Ids.ContainsKey(m))return;
+   if(!RightProfile(m)){
+     d.Editor.WriteMessage("\nGBSLink 当前 CPROFILE 与目标模块不匹配，未绑定。");return;
+   }
    string path=Path.GetFullPath(d.Name);
    string pref=Path.Combine(Home,"cases",m)+Path.DirectorySeparatorChar;
    if(!path.StartsWith(pref,StringComparison.OrdinalIgnoreCase)||!path.EndsWith(".dwg",StringComparison.OrdinalIgnoreCase)||!File.Exists(path)){
@@ -74,7 +100,7 @@ public class Link : IExtensionApplication {
    if(doc==null || now<next)return;
    next=now.AddMilliseconds(850);
    try{
-    if(now>expires){Disconnect();return;}
+    if(now>expires || !RightProfile(mod)){Disconnect();return;}
     if(App.DocumentManager.MdiActiveDocument!=doc){Status("paused");return;}
     if(!String.Equals(doc.Name,dwg,StringComparison.OrdinalIgnoreCase)){Disconnect();return;}
     if(task!=""){
@@ -101,7 +127,7 @@ public class Link : IExtensionApplication {
     task=fields[1];cmd=fields[2];
     if(now-File.GetLastWriteTimeUtc(taken)>TimeSpan.FromSeconds(45)){Finish("expired");return;}
     if(cmd=="PING"){Finish("pong");return;}
-    if(!(mod=="SUN" && cmd=="GBSSUNCSV") && (!Regex.IsMatch(cmd,@"\ALJ_[A-Z0-9_]+\z")||!Catalog.Ids[mod].Contains(" "+cmd+" "))){Finish("rejected");return;}
+    if(cmd!="GBSDWG" && cmd!="GBSDXF" && !(mod=="SUN" && cmd=="GBSSUNCSV") && (!Regex.IsMatch(cmd,@"\ALJ_[A-Z0-9_]+\z")||!Catalog.Ids[mod].Contains(" "+cmd+" "))){Finish("rejected");return;}
     started=false;prior=Prompt();sent=now;Mark("dispatched");Status("busy");
     doc.SendStringToExecute(cmd+"\n",false,false,false);
    }catch(Ex){Disconnect();}

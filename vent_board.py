@@ -1,7 +1,6 @@
 """OpenFOAM ASCII polyMesh cuts at fixed world coordinates. No synthetic vectors."""
 from collections import defaultdict
 import hashlib, math, uuid
-from pathlib import Path
 import bridge as b
 from boards import STYLE,export,esc
 

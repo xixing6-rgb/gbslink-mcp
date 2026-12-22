@@ -1,6 +1,6 @@
 from paths import SUITE
 from pathlib import Path
-import numpy as np,datetime,sys,shutil,os,json,re,time,subprocess,hashlib
+import numpy as np,shutil,os,json,re,time,subprocess,hashlib
 base=Path(__file__).resolve().parent
 source=base
 root=SUITE/Path('VENT2025/cfd/core-2017-2')

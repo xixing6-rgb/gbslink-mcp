@@ -1,11 +1,10 @@
-from pathlib import Path
-import json,re
+import re
 from paths import BASE, SUITE
 SPEC={
  'SUN':('日照分析','RZ_RZBZ RZ_CZFX RZ_QYFX RZ_DRZX RZ_RZBG'),
  'DALI':('采光分析','CG_CGSZ CG_CGJS CG_DTCG CG_FXJG CG_CGBG'),
  'VENT':('建筑通风','V_GCSZ V_FCFW V_SWFC V_SNFC V_JGGL V_SWBG V_QLZZBG'),
- 'BPV':('建筑光伏','RZ_GCSZ RZ_QJFX RZ_FZFX RZ_GFFD RZ_ZSFD RZ_GFBG'),
+ 'BPV':('建筑光伏','RZ_GCSZ RZ_QJFX RZ_FZFX RZ_GFFD RZ_ZSFD RZ_JJXY RZ_GFBG'),
  'BECS':('节能设计','GCSZ MXGC NHFX GRJS3 JNBG'),
  'BESI':('能耗计算','GCSZ QXSZ FHJS NHJS BSBG BSBB'),
  'BECH':('暖通负荷','FH_GCSZ QXCS QNFH FHLL FHXS DCEX'),

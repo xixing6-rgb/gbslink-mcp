@@ -5,6 +5,8 @@ local.json
 codex.generated.toml
 mcp.generated.json
 check.local.json
+diagnostics.local.json
+.ruff_cache/
 demo.local.json
 install-status.json
 cases/

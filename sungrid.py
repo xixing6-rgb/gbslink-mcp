@@ -1,5 +1,5 @@
 """Direct visibility on a user-provided grid. Uses the DALI distribution of Radiance."""
-import hashlib, json, math, os, re, subprocess, time, uuid
+import hashlib, math, os, re, subprocess, time, uuid
 from pathlib import Path
 import bridge as b
 

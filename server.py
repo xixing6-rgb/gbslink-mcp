@@ -27,8 +27,12 @@ def cad_host_identity()->dict:
  return scan_cad()
 @server.tool()
 def cad_action(session_id:str,command:str,execute:bool=False)->dict:
- """默认预览。仅给已明确绑定的工程发送单条模块白名单菜单命令，或用 PING 测试。可能弹出原生参数窗口。"""
- return b.submit(session_id,command,execute)
+ """默认预览。仅给已绑定的工程发送模块白名单命令。PING 测试。GBSDWG 或 GBSDXF 从当前模型克隆另存，结果用 job_status 检查重读数量与文件摘要。"""
+ if not execute:
+  return b.submit(session_id,command,False)
+ from native_tasks import cad_lock
+ with cad_lock(b.BASE/'studies'):
+  return b.submit(session_id,command,True)
 @server.tool()
 def job_status(job_id:str)->dict:
  """查询离线求解状态，或 CAD 事件回执与同目录新成果线索。"""

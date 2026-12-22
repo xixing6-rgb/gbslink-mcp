@@ -1,4 +1,5 @@
 """Run a fixed OEM report action on one test drawing, retaining the vendor's original output."""
+
 import ctypes as ct
 import re
 import subprocess
@@ -7,250 +8,622 @@ import time
 import uuid
 import zipfile
 from pathlib import Path
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
 import native_params as n
+import native_tasks as tasks
+import native_excel as excel
 from suite_profiles import REPORTS
 
-b,h=n.b,n.h
-MARKERS={
- "BECS":("建筑节能设计报告书",),"TERA":("住区热环境设计报告书",),
- "BESI":("建筑能效测评报告书","建筑能耗计算书"),"CEEB":("碳排放计算专篇","建筑碳排放"),
- "ITES":("室内舒适温度达标比例报告","自然室温","室内热环境"),"SEDU":("场地噪声","室外噪声"),"BECH":("负荷",),
- "PHES":("超低能耗","近零能耗"),"BPV":("光伏发电","光伏分析"),"SPON":("海绵城市",),
- "VENT":("室外通风","室外风环境"),"SUN":("日照分析",),"DALI":("采光分析","天然采光"),
+b, h = n.b, n.h
+MARKERS = {
+    "BECS": ("建筑节能设计报告书",),
+    "TERA": ("住区热环境设计报告书",),
+    "BESI": ("建筑能效测评报告书", "建筑能耗计算书"),
+    "CEEB": ("碳排放计算专篇", "建筑碳排放"),
+    "ITES": ("室内舒适温度达标比例报告", "自然室温", "室内热环境"),
+    "SEDU": ("场地噪声", "室外噪声"),
+    "BECH": ("全年负荷计算报告书",),
+    "PHES": ("超低能耗", "近零能耗"),
+    "BPV": ("光伏发电", "光伏分析"),
+    "SPON": ("海绵城市设计专篇",),
+    "VENT": ("室外通风", "室外风环境"),
+    "SUN": ("日照分析",),
+    "DALI": ("采光分析", "天然采光"),
 }
-def verify(file,module):
+
+
+def verify(file, module, settings=None):
     """Require readable Office XML and module-specific text, never a success message."""
-    file=Path(file)
-    table=file.suffix.lower()=='.xlsx'
-    if file.suffix.lower() not in ('.docx','.xlsx') or table!=(module=='BECH'):
-        raise ValueError('文件类型与模块不符')
+    file = Path(file)
+    if not file.is_file() or not 0 < file.stat().st_size <= excel.MAX_SIZE:
+        raise ValueError("文件不存在、为空或过大")
+    if module not in MARKERS:
+        raise ValueError("报告模块不明确")
+    if module == "BECH" and file.suffix.lower() in (".xls", ".xlsx"):
+        summary = excel.verify(file)
+        return dict(path=str(file), sha256=h.digest(file), bytes=file.stat().st_size, **summary)
+    if file.suffix.lower() != ".docx":
+        raise ValueError("文件类型与模块不符")
+    excel.office_zip(file)
     with zipfile.ZipFile(file) as z:
-        if sum(i.file_size for i in z.infolist())>250_000_000 or any(i.lower().endswith('vbaproject.bin') for i in z.namelist()):
-            raise ValueError('文件过大或包含宏')
-        if z.testzip() or '[Content_Types].xml' not in z.namelist():raise ValueError('文档损坏')
-        files=['word/document.xml']
-        if table:
-            files=[i for i in z.namelist() if re.fullmatch(r'xl/worksheets/sheet\d+\.xml',i)]
-            if not files or 'xl/workbook.xml' not in z.namelist():raise ValueError('缺少工作表')
-            files+=['xl/workbook.xml']
-            if 'xl/sharedStrings.xml' in z.namelist():files.append('xl/sharedStrings.xml')
-        words=[]
-        images=sum(i.startswith('word/media/') for i in z.namelist())
+        if "word/document.xml" not in z.namelist():
+            raise ValueError("缺少 Word 正文")
+        files = ["word/document.xml"]
+        words = []
+        images = sum(i.startswith("word/media/") for i in z.namelist())
         for name in files:
-            raw=z.read(name)
-            if b'<!DOCTYPE' in raw: raise ValueError('文档声明异常')
-            root=ET.fromstring(raw)
-            words.extend(y.text or '' for y in root.iter() if y.tag.split('}')[-1] in ('t','v'))
-            if table:words.extend(y.attrib.get('name','') for y in root.iter() if y.tag.endswith('}sheet'))
-        text=re.sub(r'\s+','',''.join(words))
-        marker=next((k for k in MARKERS[module] if k in text),None)
-        if not marker or len(text)<100:raise ValueError('没有找到足够正文或模块标题')
-        return dict(path=str(file),sha256=h.digest(file),bytes=file.stat().st_size,characters=len(text),images=images,marker=marker)
+            raw = z.read(name)
+            if b"<!DOCTYPE" in raw:
+                raise ValueError("文档声明异常")
+            root = ET.fromstring(raw)
+            words.extend(y.text or "" for y in root.iter() if y.tag.split("}")[-1] in ("t", "v"))
+        text = re.sub(r"\s+", "", "".join(words))
+        marker = next((k for k in MARKERS[module] if k in text), None)
+        if not marker or len(text) < 100:
+            raise ValueError("没有找到足够正文或模块标题")
+        if module == "BPV":
+            from native_pv import report_match
+
+            if any(k not in text for k in ("经济效益分析", "减排效益分析", "年总发电量", "首年发电量")):
+                raise ValueError("光伏报告缺少发电或经济效益章节")
+            if settings and settings.get("capacity_kwp"):
+                report_match(text, settings)
+        if module == "SPON":
+            if any(k not in text for k in ("工程概况", "设计依据", "年径流总量控制率")):
+                raise ValueError("海绵专篇缺少必要章节或指标")
+            if settings and (
+                settings["floor_area_m2"] not in text or settings["green_percent"] + "%" not in text
+            ):
+                raise ValueError("海绵专篇面积或绿地率与本次参数不符")
+        return dict(
+            path=str(file),
+            sha256=h.digest(file),
+            bytes=file.stat().st_size,
+            characters=len(text),
+            images=images,
+            marker=marker,
+        )
+
 
 def office():
-    import pythoncom as c,win32com.client as win
-    rot=c.GetRunningObjectTable()
-    ctx=c.CreateBindCtx(0)
-    docs={}
+    import pythoncom as c, win32com.client as win
+
+    rot = c.GetRunningObjectTable()
+    ctx = c.CreateBindCtx(0)
+    docs = {}
     for obj in rot:
         try:
-            key=obj.GetDisplayName(ctx,None)
-            if not re.fullmatch(r'(?:文字文稿|文档|Document|工作簿|Book)\d+',key):continue
-            doc=win.Dispatch(rot.GetObject(obj).QueryInterface(c.IID_IDispatch))
-            if not doc.Path and doc.Name==key:
-                docs.setdefault(key,[]).append(doc)
-        except (AttributeError,c.com_error):continue
+            key = obj.GetDisplayName(ctx, None)
+            if not re.fullmatch(r"(?:文字文稿|文档|Document|工作簿|Book)\d+", key):
+                continue
+            doc = win.Dispatch(rot.GetObject(obj).QueryInterface(c.IID_IDispatch))
+            if not doc.Path and doc.Name == key:
+                docs.setdefault(key, []).append(doc)
+        except (AttributeError, c.com_error):
+            continue
     return docs
 
-def capture(module,prior,out):
-    # Only unsaved native documents created during this operation. Do not touch existing files.
-    found=[]
-    for name,docs in office().items():
-        if name in prior or len(docs)!=1:continue
-        doc=docs[0]
-        if module=='BECH':
-            if not name.startswith(('工作簿','Book')):continue
-            title=''.join(str(sheet.Name) for sheet in doc.Worksheets)
+
+def capture(module, prior, out, fmt="word", settings=None):
+    """Only an unambiguous, new and complete unsaved document can be archived."""
+    found = []
+    for name, docs in office().items():
+        if name in prior or len(docs) != 1:
+            continue
+        doc = docs[0]
+        workbook = name.startswith(("工作簿", "Book"))
+        if (fmt == "excel") != workbook:
+            continue
+        if workbook:
+            if module != "BECH" or doc.HasVBProject or int(doc.FileFormat) not in (51, 56):
+                continue
+            if doc.Worksheets.Count != 1:
+                continue
+            sheet = doc.Worksheets(1)
+            if (
+                sheet.Range("A2").Value2 != "全年负荷"
+                or not excel.headers_match(sheet.Range("A4:I4").Value2[0])
+                or sheet.UsedRange.Rows.Count < 8760
+            ):
+                continue
         else:
-            if name.startswith(('工作簿','Book')):continue
-            title=doc.Range(0,min(900,doc.Content.End-1)).Text
-        if any(k in re.sub(r'\s+','',title) for k in MARKERS[module]):found.append(doc)
-    if len(found)!=1:return
-    doc=found[0]
-    table=module=='BECH'
-    dest=out/(module+('.xlsx' if table else '.docx'))
-    if dest.exists() or doc.Path:raise ValueError('文稿状态改变')
-    if table:doc.SaveCopyAs(str(dest))
-    else:doc.SaveAs2(str(dest),12)
-    return verify(dest,module)
-
-def form(m,path):
-    import win32gui as g,win32process
-    pid,=n.hosts(m)
-    forms=[]
-    def check(w,_):
-        if not g.IsWindowVisible(w) or not g.IsWindowEnabled(w) or g.GetClassName(w)!='#32770':return
-        if win32process.GetWindowThreadProcessId(w)[1]!=pid:return
-        parent=g.GetAncestor(w,3)
-        if not parent or (g.IsWindowEnabled(parent) and not (m=="PHES" and g.GetWindowText(w)=="能耗结果")) or win32process.GetWindowThreadProcessId(parent)[1]!=pid:return
-        if not re.search(r'\['+re.escape(str(path))+r'\*?\]$',g.GetWindowText(parent),re.I):return
-        forms.append((w,g.GetWindowText(w)))
-    g.EnumWindows(check,None)
-    return forms[0] if len(forms)==1 else (None,None)
+            title = doc.Range(0, min(900, doc.Content.End - 1)).Text
+            if not any(k in re.sub(r"\s+", "", title) for k in MARKERS[module]):
+                continue
+            if doc.Content.End < 100 or (module == "BECH" and not doc.Application.Visible):
+                continue
+        found.append(doc)
+    if len(found) != 1:
+        return
+    doc = found[0]
+    ext = (".xls" if int(doc.FileFormat) == 56 else ".xlsx") if fmt == "excel" else ".docx"
+    dest = out / (module + ext)
+    if dest.exists() or doc.Path:
+        raise ValueError("文稿状态改变")
+    if fmt == "excel":
+        doc.SaveCopyAs(str(dest))
+    else:
+        doc.SaveAs2(str(dest), 12)
+    return verify(dest, module, settings)
 
 
-def step(m,path,seen):
+HOURLY = "设计建筑->建筑 全年逐时负荷"
+PV_PREREQUISITE = "先进行光伏计算，然后计算经济效益，最后再生成完整报告。"
+PV_ECONOMICS = "先计算经济效益后再生成完整报告。"
+RAIN_MISSING = "当前城市没有雨量数据，无法生成报告"
+
+
+def prerequisite(m, prompt):
+    if m == "BPV" and prompt.strip() in (PV_PREREQUISITE, PV_ECONOMICS):
+        return prompt.strip()
+    if m == "SPON" and prompt.strip() == RAIN_MISSING:
+        return RAIN_MISSING + "。请核对项目城市和雨量库，程序不会自行替换地点。"
+
+
+def form(m, path):
+    import win32gui as g, win32process
+
+    (pid,) = n.hosts(m)
+    forms = []
+
+    def check(w, _):
+        if not g.IsWindowVisible(w) or not g.IsWindowEnabled(w) or g.GetClassName(w) != "#32770":
+            return
+        if win32process.GetWindowThreadProcessId(w)[1] != pid:
+            return
+        parent = g.GetAncestor(w, 3)
+        if (
+            not parent
+            or (
+                g.IsWindowEnabled(parent)
+                and not ((m, g.GetWindowText(w)) in (("PHES", "能耗结果"), ("BECH", HOURLY)))
+            )
+            or win32process.GetWindowThreadProcessId(parent)[1] != pid
+        ):
+            return
+        if not re.search(r"\[" + re.escape(str(path)) + r"\*?\]$", g.GetWindowText(parent), re.I):
+            return
+        forms.append((w, g.GetWindowText(w)))
+
+    g.EnumWindows(check, None)
+    return forms[0] if len(forms) == 1 else (None, None)
+
+
+def step(m, path, seen, record=None):
     import win32gui as g
-    w,title=form(m,path)
-    if not w or w in seen:return
-    def control(i,kind):
-        c=g.GetDlgItem(w,i)
-        if not c or not g.IsWindowVisible(c) or not g.IsWindowEnabled(c) or g.GetClassName(c)!=kind:raise ValueError('控件不匹配')
-        return c
-    def button(i,label,selected=False):
-        c=control(i,'Button')
-        if n.read_text(c)!=label or selected and n.api(c,240)!=1:raise ValueError('报告选项与已验证布局不符')
-        return c
-    def choose(i,label):
-        c=control(i,'ListBox')
-        if g.GetWindowLong(c,-16)&0x30 or n.api(c,392)!=0 or n.api(c,394,0)>120:raise ValueError('请核对模板或评价标准')
-        buf=ct.create_unicode_buffer(128)
-        n.api(c,393,0,ct.addressof(buf))
-        if buf.value!=label:raise ValueError('模板或评价标准不符')
-    ident,caption=1,'确定'
-    if m=='TERA' and title=='选择报告书':
-        button(2032,'规定性设计',True)
-        button(2034,'自动截取场地平面图、鸟瞰图',True)
-    elif m=='BESI' and title=='能耗报告':
-        button(230,'能耗计算书(&N)',True)
-        caption='确 定 (&O)'
-    elif m=='CEEB' and title=='选择模版':
-        choose(1014,'碳排放计算专篇')
-    elif m=='PHES' and title=='能耗结果':
-        ident,caption=382,'报告书'
-    elif m=='PHES' and title=='选择报告书':
-        button(248,'报告书',True)
-    elif m=='PHES' and title=='ZWCAD' and n.read_text(control(65535,'Static'))=='未进行过【负荷计算】，是否现在计算负荷？':
-        ident,caption=6,'是(&Y)'
-    elif m=='ITES' and title=='自然室温计算设置':
-        if n.read_text(control(2032,'ComboBox'))!='整个图形':raise ValueError('非整图模式')
-        button(2029,'计算完成后输出报告书',True)
-        caption='确定(&O)'
-    elif m=='ITES' and title=='标准选择':
-        choose(1454,'《绿色建筑评价标准》2024')
-    elif m=='SEDU' and re.fullmatch(r'场地噪声报告书-统计结论:.{1,28}',title):
-        note=g.GetDlgItem(w,344)
-        if note and g.IsWindowVisible(note) and '未准备好' in n.read_text(note):
-            raise ValueError('缺少噪声彩图，请先完成计算及彩图分析')
-        caption='输出报告书'
-    else:return
-    c=button(ident,caption)
-    if form(m,path)!=(w,title):raise ValueError('窗口已改变')
-    g.PostMessage(w,n.WM_COMMAND,ident,c)
-    seen.add(w)
-    return title+' / '+caption
 
-def config(m,calculate):
-    if m not in REPORTS:raise ValueError('模块错误')
-    if calculate and m not in ('ITES','PHES'):raise ValueError('仅 ITES、PHES 有联合计算入口')
-    if m=='PHES' and not calculate:raise ValueError('PHES 需显式允许随报告计算负荷和能耗')
-    cmd={'PHES':'LJ_P_NHFX','ITES':'LJ_V_ZRSW'}.get(m) if calculate else REPORTS[m]
-    if cmd not in b.CAT[m]['actions']:raise ValueError('当前版本没有该菜单')
+    w, title = form(m, path)
+    if not w or (w, title) in seen:
+        return
+
+    def control(i, kind):
+        c = g.GetDlgItem(w, i)
+        if not c or not g.IsWindowVisible(c) or not g.IsWindowEnabled(c) or g.GetClassName(c) != kind:
+            raise ValueError("控件不匹配")
+        return c
+
+    def button(i, label, selected=False):
+        c = control(i, "Button")
+        if n.read_text(c) != label or selected and n.api(c, 240) != 1:
+            raise ValueError("报告选项与已验证布局不符")
+        return c
+
+    def choose(i, label):
+        c = control(i, "ListBox")
+        if g.GetWindowLong(c, -16) & 0x30 or n.api(c, 392) != 0 or n.api(c, 394, 0) > 120:
+            raise ValueError("请核对模板或评价标准")
+        buf = ct.create_unicode_buffer(128)
+        n.api(c, 393, 0, ct.addressof(buf))
+        if buf.value != label:
+            raise ValueError("模板或评价标准不符")
+
+    ident, caption = 1, "确定"
+    if m == "BECH" and title == "全年负荷计算设置" and record and record["calculate"]:
+        button(1203, "计算新风", True)
+        button(1212, "全年", True)
+        site = n.read_text(control(1222, "ComboBox"))
+        dataset = n.read_text(control(1221, "ComboBox"))
+        if not site or not dataset or (record.get("weather_site") and site != record["weather_site"]):
+            raise ValueError("气象地点不匹配或气象数据缺失，未启动计算")
+        record["settings"] = dict(weather_site=site, dataset=dataset, yearly=True, fresh_air=True)
+        caption = "计算(&O)"
+    elif m == "BECH" and title == "选择逐时数据类型":
+        button(1060, "建筑整体", True)
+        button(1062, "指定系统")
+        caption = "浏览结果"
+    elif m == "BECH" and title == HOURLY and record:
+        if not any(k[1] == "选择逐时数据类型" for k in seen):
+            raise ValueError("未确认本次打开的负荷结果窗口")
+        button(1048, "计算结果", True)
+        button(1248, "Word计算书")
+        button(1167, "导出Excel")
+        ident, caption = (1167, "导出Excel") if record["format"] == "excel" else (1248, "Word计算书")
+        record["export_window"] = w
+    elif m == "BPV" and title == "ZWCAD" and record is not None:
+        from native_pv import report_allowed
+
+        if not report_allowed(record):
+            ident, caption = 7, "否(&N)"
+            record["warning_declined"] = True
+        else:
+            ident, caption = 6, "是(&Y)"
+    elif m == "SPON" and title == "ZWCAD":
+        reason = prerequisite(m, n.read_text(control(65535, "Static")))
+        if not reason:
+            return
+        c = button(2, "确定")
+        if form(m, path) != (w, title):
+            raise ValueError("窗口已改变")
+        g.PostMessage(w, n.WM_COMMAND, 2, c)
+        raise ValueError(reason)
+    elif m == "SPON" and title == "海绵专篇" and record is not None:
+        if record.get("export_window"):
+            raise ValueError("海绵专篇窗口已重建，未重发")
+        button(2, "退出")
+        button(1035, "保存")
+        button(1110, "示意图")
+        fields = []
+        for i in range(1098, 1104):
+            edit = control(i, "Edit")
+            if g.GetWindowLong(edit, -16) & 0x20:
+                raise ValueError("工程概况字段异常")
+            fields.append(n.read_text(edit).strip())
+        area, green = fields[3:5]
+        zone = n.read_text(control(1108, "ComboBox")).strip()
+        if (
+            not all(fields)
+            or not zone
+            or not all(re.fullmatch(r"\d{1,10}(?:\.\d{1,5})?", v) for v in (area, green))
+            or float(area) <= 0
+            or not 0 <= float(green) <= 100
+        ):
+            raise ValueError("工程概况不完整，拒绝自行填入面积、绿地率或设计依据")
+        options = ["下沉式绿地", "雨水花园", "生态植草沟", "透水铺装", "绿色屋顶", "雨水调蓄池", "截留设施"]
+        selected = [s for i, s in enumerate(options, 1133) if n.api(button(i, s), 240) == 1]
+        record["settings"] = dict(floor_area_m2=area, green_percent=green, zone=zone, measures=selected)
+        record["export_window"] = w
+        ident, caption = 1013, "生成专篇"
+    elif m == "TERA" and title == "选择报告书":
+        button(2032, "规定性设计", True)
+        button(2034, "自动截取场地平面图、鸟瞰图", True)
+    elif m == "BESI" and title == "能耗报告":
+        button(230, "能耗计算书(&N)", True)
+        caption = "确 定 (&O)"
+    elif m == "CEEB" and title == "选择模版":
+        choose(1014, "碳排放计算专篇")
+    elif m == "PHES" and title == "能耗结果":
+        ident, caption = 382, "报告书"
+    elif m == "PHES" and title == "选择报告书":
+        button(248, "报告书", True)
+    elif (
+        m == "PHES"
+        and title == "ZWCAD"
+        and n.read_text(control(65535, "Static")) == "未进行过【负荷计算】，是否现在计算负荷？"
+    ):
+        ident, caption = 6, "是(&Y)"
+    elif m == "ITES" and title == "自然室温计算设置":
+        if n.read_text(control(2032, "ComboBox")) != "整个图形":
+            raise ValueError("非整图模式")
+        button(2029, "计算完成后输出报告书", True)
+        caption = "确定(&O)"
+    elif m == "ITES" and title == "标准选择":
+        choose(1454, "《绿色建筑评价标准》2024")
+    elif m == "SEDU" and re.fullmatch(r"场地噪声报告书-统计结论:.{1,28}", title):
+        note = g.GetDlgItem(w, 344)
+        if note and g.IsWindowVisible(note) and "未准备好" in n.read_text(note):
+            raise ValueError("缺少噪声彩图，请先完成计算及彩图分析")
+        caption = "输出报告书"
+    else:
+        return
+    c = button(ident, caption)
+    if form(m, path) != (w, title):
+        raise ValueError("窗口已改变")
+    g.PostMessage(w, n.WM_COMMAND, ident, c)
+    seen.add((w, title))
+    return title + " / " + caption
+
+
+def finish_sponge(path, prior, record):
+    """This modal stays open during and after export. Wait for the new report before leaving."""
+    import win32gui as g
+
+    w = record.get("export_window")
+    if not w or form("SPON", path) != (w, "海绵专篇") or record.get("closed_report_dialog"):
+        return
+    docs = []
+    for name, group in office().items():
+        if name in prior or len(group) != 1 or name.startswith(("工作簿", "Book")):
+            continue
+        doc = group[0]
+        if doc.Path or doc.Content.End < 500:
+            continue
+        text = re.sub(r"\s+", "", doc.Range(0, min(doc.Content.End - 1, 50000)).Text)
+        if (
+            MARKERS["SPON"][0] in text
+            and "年径流总量控制率" in text
+            and record["settings"]["floor_area_m2"] in text
+            and record["settings"]["green_percent"] + "%" in text
+        ):
+            docs.append((name, doc.Content.End))
+    if len(docs) != 1:
+        record.pop("document_probe", None)
+        return
+    if record.get("document_probe") != docs[0]:
+        record["document_probe"] = docs[0]
+        return
+    c = g.GetDlgItem(w, 2)
+    if (
+        g.GetClassName(c) != "Button"
+        or not g.IsWindowEnabled(c)
+        or n.read_text(c) != "退出"
+        or n.read_text(g.GetDlgItem(w, 1013)) != "生成专篇"
+        or form("SPON", path) != (w, "海绵专篇")
+    ):
+        raise ValueError("海绵专篇界面变化，保留当前窗口")
+    g.PostMessage(w, n.WM_COMMAND, 2, c)
+    record.pop("document_probe", None)
+    record["closed_report_dialog"] = True
+    return "海绵专篇 / 退出"
+
+
+def config(m, calculate):
+    if m not in REPORTS:
+        raise ValueError("模块错误")
+    if calculate and m not in ("ITES", "PHES", "BECH", "BPV"):
+        raise ValueError("仅 ITES、PHES、BECH、BPV 有联合计算入口")
+    if calculate and m == "BPV" and not {"LJ_RZ_GFFD", "LJ_RZ_JJXY"}.issubset(b.CAT[m]["actions"]):
+        raise ValueError("当前菜单缺少光伏发电或经济效益入口")
+    if m == "PHES" and not calculate:
+        raise ValueError("PHES 需显式允许随报告计算负荷和能耗")
+    cmd = (
+        {"PHES": "LJ_P_NHFX", "ITES": "LJ_V_ZRSW", "BECH": "LJ_QNFH"}.get(m, REPORTS[m])
+        if calculate
+        else REPORTS[m]
+    )
+    if cmd not in b.CAT[m]["actions"]:
+        raise ValueError("当前版本没有该菜单")
     return cmd
 
-def fresh(path,mod):
-    return {str(p):p.stat().st_size for p in path.parent.rglob('*.xlsx' if mod=='BECH' else '*.docx') if p.is_file() and not p.name.startswith('~') and p.resolve()==p}
 
-def run_work(out,r):
-    m=r['module']
-    path=h.case_path(m,r['drawing'])
-    prior=office()
-    old=fresh(path,m)
-    r.update(state='dispatching',steps=[])
-    save=lambda:b.save(out/'report.json',r)
+def fresh(path, fmt):
+    from artifact_tools import candidates
+
+    exts = (".xlsx", ".xls") if fmt == "excel" else (".docx",)
+    return {p for p in candidates(path.parent, "office") if p.suffix.lower() in exts}
+
+
+def run_work(out, r):
+    import shutil
+
+    m = r["module"]
+    path = h.case_path(m, r["drawing"])
+    if h.digest(path) != r["drawing_sha256"] or config(m, r["calculate"]) != r["command"]:
+        raise ValueError("图纸或命令已改变")
+    host = r["host"]
+    tasks.same_host(host, m)
+    r.update(state="dispatching", steps=[])
+
+    def save():
+        r["updated"] = time.time()
+        b.save(out / "report.json", r)
+
+    if m == "BPV":
+        import native_pv as pv
+
+        if r["calculate"]:
+            pv.calculate(out, r, save)
+            r["state"] = "dispatching"
+        if all(file.exists() for file in pv.case_files(path)):
+            totals, _ = pv.read_results(path, True, r.get("economic_settings"))
+            if r.get("pv_sources") and totals["sources"] != r["pv_sources"]:
+                raise ValueError("光伏数据文件与本次计算不符")
+            r["pv_sources"] = totals["sources"]
+            r["settings"] = {
+                k: totals[k] for k in ("weather_site", "capacity_kwp", "first_year_mwh", "modules")
+            }
+    prior = office()
+    old = fresh(path, r["format"])
     save()
-    seen=set()
-    with subprocess.Popen([sys.executable,'-X','utf8',str(Path(__file__).resolve()),'dispatch',m,str(path),str(int(r['calculate']))],cwd=b.BASE,creationflags=subprocess.CREATE_NO_WINDOW,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as worker:
+    seen = set()
+    args = [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "dispatch", r["run"]]
+    with subprocess.Popen(
+        args, cwd=b.BASE, creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL
+    ) as worker:
         try:
-            until=time.monotonic()+(1200 if r['calculate'] else 480)
-            ended=None
-            while time.monotonic()<until:
-                time.sleep(.7)
-                if worker.poll() not in (None,0):raise ValueError('原生命令派发失败或当前图纸忙')
-                if worker.poll() is None or m=='PHES' and not any('选择报告书' in x for x in r['steps']):
-                    action=step(m,path,seen)
+            until = time.monotonic() + r["timeout_s"] - 5
+            ended = None
+            last_new = None
+            next_probe = 0
+            while time.monotonic() < until:
+                time.sleep(0.8)
+                tasks.same_host(host, m)
+                if worker.poll() in (10, 11) and m == "BPV":
+                    raise ValueError(PV_PREREQUISITE if worker.poll() == 10 else PV_ECONOMICS)
+                if worker.poll() not in (None, 0):
+                    raise ValueError("原生命令派发失败或当前图纸忙")
+                # BECH and PHES can open a second, modeless result window AFTER SendCommand.
+                if worker.poll() is None or m in ("BECH", "PHES"):
+                    action = step(m, path, seen, r)
+                    if not action and m == "SPON" and r.get("export_window"):
+                        action = finish_sponge(path, prior, r)
                     if action:
-                        r['steps'].append(action)
-                        r.update(state='working')
+                        r["steps"].append(action)
+                        r.update(state="working")
                         save()
+                        if r.get("warning_declined"):
+                            raise ValueError(
+                                "原生软件提示经济效益极低。已停止报告输出，请核对工况。保留该警告输出报告时需显式设置 export_despite_pv_warning。"
+                            )
+                        continue
+                if worker.poll() is None:
                     continue
+                if m == "PHES" and not any("选择报告书" in x for x in r["steps"]):
+                    continue
+                if m == "BECH":
+                    import win32gui as gui
+
+                    w = r.get("export_window")
+                    if not w:
+                        continue
+                    if gui.IsWindow(w) and not gui.IsWindowEnabled(w):
+                        continue
                 if ended is None:
-                    ended=time.monotonic()
-                    r.update(state='waiting_document')
+                    ended = time.monotonic()
+                    r.update(state="waiting_document")
                     save()
-                if time.monotonic()-ended<2:continue
-                new=fresh(path,m).keys()-old.keys()
-                evidence=None
-                if len(new)==1:
-                    src=Path(next(iter(new)))
-                    try:verify(src,m)
-                    except (OSError,zipfile.BadZipFile,ValueError):continue
-                    import shutil
-                    dest=out/(m+src.suffix.lower())
-                    shutil.copyfile(src,dest)
-                    evidence=verify(dest,m)
-                elif not new:
-                    evidence=capture(m,prior,out)
+                now = time.monotonic()
+                if now - ended < 2 or now < next_probe:
+                    continue
+                next_probe = now + 2
+                new = fresh(path, r["format"]) - old
+                evidence = None
+                if len(new) > 1:
+                    raise ValueError("检测到多份新文稿，无法确定来源")
+                if new:
+                    (src,) = new
+                    sig = (src, src.stat().st_size, src.stat().st_mtime_ns)
+                    if now - ended > 90:
+                        break
+                    if last_new != sig:
+                        last_new = sig
+                        continue
+                    try:
+                        original = verify(src, m, r.get("settings"))
+                    except (OSError, zipfile.BadZipFile, ValueError):
+                        r["last_check"] = "新文件未通过正文或时序核验"
+                        continue
+                    dest = out / (m + src.suffix.lower())
+                    if dest.exists():
+                        raise ValueError("目标文件已存在")
+                    shutil.copyfile(src, dest)
+                    evidence = verify(dest, m, r.get("settings"))
+                    if original["sha256"] != evidence["sha256"] or h.digest(src) != evidence["sha256"]:
+                        raise ValueError("文稿仍有变化，保留副本供检查")
+                else:
+                    evidence = capture(m, prior, out, r["format"], r.get("settings"))
                 if evidence:
-                    r.update(state='exported',report=evidence,export_verified=True)
+                    tasks.same_host(host, m)
+                    if m == "BPV" and r.get("pv_sources"):
+                        if pv.read_results(path, True)[0]["sources"] != r["pv_sources"]:
+                            raise ValueError("光伏文件在报告导出过程中已改变")
+                        evidence["pv_totals_checked"] = True
+                    r.update(state="exported", report=evidence, export_verified=True, ended=time.time())
+                    # Only release the modeless browser created by this task after a verified export.
+                    if m == "BECH":
+                        import win32gui as gui
+
+                        window = r["export_window"]
+                        if form(m, path) == (window, HOURLY) and gui.GetAncestor(window, 3) == host["hwnd"]:
+                            gui.PostMessage(window, 16, 0, 0)
+                            r["browser_close_requested"] = True
                     save()
                     return
-                if time.monotonic()-ended>35:break
-            raise ValueError('未确认唯一新报告，保留现场，不自动重发')
+                if now - ended > 90:
+                    break
+            raise ValueError("未确认唯一新报告，保留现场，不自动重发")
         finally:
-            if worker.poll() is None:worker.terminate()
+            if worker.poll() is None:
+                tasks.stop_client(worker, r["run"], __file__)
+
 
 def read(run):
-    out=n.ROOT/b.valid(run)
-    if out.resolve()!=out:raise ValueError('任务路径异常')
-    return b.read(out/'report.json')
+    record = tasks.read_state(n.ROOT, run, "report.json")
+    if record.get("export_verified"):
+        item = record["report"]
+        path = Path(item["path"])
+        if (
+            path.parent != n.ROOT / run
+            or path.resolve() != path
+            or not path.is_file()
+            or path.stat().st_size != item["bytes"]
+            or h.digest(path) != item["sha256"]
+        ):
+            record.update(state="evidence_changed", export_verified=False, reason="文稿已改变或缺失")
+    return record
 
-def start(module,drawing,execute=False,calculate=False):
-    m=b.module(module)
-    path=h.case_path(m,drawing)
-    r=dict(module=m,drawing=str(path),command=config(m,calculate),calculate=calculate,state='preview',export_verified=False,simulation_verified=False)
-    if not execute:return r
-    out=n.ROOT/uuid.uuid4().hex
+
+def start(
+    module,
+    drawing,
+    execute=False,
+    calculate=False,
+    report_format="auto",
+    weather_site="",
+    export_despite_pv_warning=False,
+):
+    m = b.module(module)
+    path = h.case_path(m, drawing)
+    if export_despite_pv_warning and m != "BPV":
+        raise ValueError("经济效益警告只适用于 BPV")
+    fmt = ("excel" if m == "BECH" else "word") if report_format == "auto" else report_format
+    if fmt not in ("excel", "word") or (fmt == "excel" and m != "BECH"):
+        raise ValueError("暖通支持 excel 或 word，其余模块仅支持 word")
+    if weather_site and (m not in ("BECH", "BPV") or not calculate):
+        raise ValueError("气象地点核对仅用于 BECH、BPV 新计算")
+    if m == "BPV" and calculate:
+        from native_pv import ensure_empty
+
+        if not weather_site:
+            raise ValueError("BPV 整图精算要求指定原生气象地点 weather_site，程序不会代选城市")
+        ensure_empty(path)
+    r = dict(
+        module=m,
+        drawing=str(path),
+        command=config(m, calculate),
+        calculate=calculate,
+        export_despite_pv_warning=export_despite_pv_warning,
+        format=fmt,
+        state="preview",
+        export_verified=False,
+        simulation_verified=False,
+        weather_site=h.clean(weather_site) if weather_site else "",
+        timeout_s=5400 if m == "BECH" and fmt == "excel" else (1200 if calculate else 480),
+    )
+    if m == "BPV" and calculate:
+        r.update(
+            timeout_s=4200,
+            stages=["LJ_RZ_GFFD", "LJ_RZ_JJXY", "LJ_RZ_GFBG"],
+            scope="实验功能。整图组件及遮挡物，沿用当前光伏设置和快速估算的经济参数。要求独立新副本。",
+        )
+    if not execute:
+        return r
+    try:
+        r["host"] = tasks.pin(m, path, report=True)
+    except tasks.HostUnavailable as exc:
+        return exc.result(r)
+    out = n.ROOT / uuid.uuid4().hex
     out.mkdir(parents=True)
-    r.update(run=out.name,state='queued',time=time.time(),drawing_sha256=h.digest(path))
-    b.save(out/'report.json',r)
-    subprocess.Popen([sys.executable,'-X','utf8',str(Path(__file__).resolve()),'run',out.name],cwd=b.BASE,creationflags=subprocess.CREATE_NO_WINDOW,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    return r
+    r.update(run=out.name, state="queued", time=time.time(), drawing_sha256=h.digest(path))
+    return tasks.spawn(out / "report.json", r, __file__)
 
-if __name__=='__main__':
-    import msvcrt
-    if sys.argv[1]=='dispatch':
-        _,_,module,drawing,calculate=sys.argv
-        path=h.case_path(module,drawing)
-        doc=n.document(module,path)
-        if doc.GetVariable('CMDACTIVE'):sys.exit(2)
-        doc.SendCommand(config(module,calculate=='1')+'\n')
-    elif sys.argv[1]=='run':
-        run=b.valid(sys.argv[2])
-        out=n.ROOT/run
-        r=read(run)
-        if r['state']!='queued':sys.exit(2)
-        with (n.ROOT/'cad.lock').open('a+b') as f:
-            try:
-                f.seek(0)
-                msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
-                if read(run)['state']!='queued':sys.exit(2)
-            except OSError:
-                b.save(out/'report.json',dict(r,state='busy',reason='已有 CAD 任务'))
-                sys.exit(2)
-            try:
-                if h.digest(h.case_path(r['module'],r['drawing']))!=r['drawing_sha256']:raise ValueError('图纸已变更')
-                run_work(out,r)
-            except Exception as e:
-                b.save(out/'report.json',dict(r,state='blocked',reason=str(e)[:200]))
+
+def main(op, run):
+    r = read(run)
+    out = n.ROOT / run
+    if op == "run":
+        tasks.supervise(n.ROOT, run, "report.json", __file__, r["timeout_s"])
+    elif op == "execute" and r["state"] == "starting":
+        try:
+            run_work(out, r)
+        except Exception as exc:
+            r.update(state="blocked", reason=str(exc)[:240], ended=time.time())
+            b.save(out / "report.json", r)
+    elif op == "dispatch" and r["state"] == "dispatching":
+        m = r["module"]
+        path = h.case_path(m, r["drawing"])
+        doc = tasks.idle_document(r["host"], m, path)
+        command = config(m, r["calculate"])
+        if command != r["command"] or h.digest(path) != r["drawing_sha256"]:
+            raise ValueError("派发前身份发生变化")
+        doc.SendCommand(command + "\n")
+        prompt = str(doc.GetVariable("LASTPROMPT"))
+        if m == "BPV" and prerequisite(m, prompt):
+            sys.exit(10 if prompt.strip() == PV_PREREQUISITE else 11)
+        if command in prompt and "未知命令" in prompt:
+            raise ValueError("中望未加载该菜单命令")
+    else:
+        raise ValueError("状态不允许重新派发")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

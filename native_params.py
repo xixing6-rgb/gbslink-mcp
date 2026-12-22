@@ -13,7 +13,7 @@ from pathlib import Path
 import bridge as b
 import handoff as h
 import vent_native
-from suite_profiles import SETTINGS, TITLES, PROFILES
+from suite_profiles import SETTINGS, TITLES, PROFILES, ROW_LABELS
 from cad_connect import hosts
 
 SUN = "日照标准"
@@ -215,6 +215,20 @@ def match(name, drawing):
         if g.GetClassName(ctrl) != kind or (kind == "Edit" and g.GetWindowLong(ctrl, -16) & 0x20):
             raise ValueError("参数控件类型不匹配")
         ctrls[k] = ctrl
+    if name in ROW_LABELS:
+        labels = {}
+        def caption(c, _):
+            if g.IsWindowVisible(c) and g.GetClassName(c) == "Static" and g.GetDlgCtrlID(c) == -1:
+                labels.setdefault(read_text(c).strip(), []).append(c)
+        g.EnumChildWindows(dialog, caption, None)
+        for field, label in ROW_LABELS[name].items():
+            matches = labels.get(label, [])
+            if len(matches) != 1 or g.GetParent(matches[0]) != g.GetParent(ctrls[field]):
+                raise ValueError("参数字段标签不匹配")
+            _, top, right, bottom = g.GetWindowRect(matches[0])
+            left, y, _, end = g.GetWindowRect(ctrls[field])
+            if right > left or max(top, y) >= min(bottom, end):
+                raise ValueError("参数字段与标签不在同一行")
     return dialog, ctrls
 
 
@@ -301,7 +315,7 @@ def interact(name, drawing, updates, action="read", expected=None):
     return result
 
 
-def document(module, path, allow_blank=False):
+def _active_document(module, path):
     import win32com.client
     import win32process
 
@@ -335,18 +349,101 @@ def document(module, path, allow_blank=False):
         app = win32com.client.GetActiveObject("ZwCAD.Application")
     if win32process.GetWindowThreadProcessId(int(app.HWND))[1] != ids[0]:
         raise ValueError("COM 指向另一模块，不派发")
-    doc = app.ActiveDocument
+    return app.ActiveDocument
+
+
+def _shx_dialog(pid, hwnd, blank_title):
+    """Allow a single exact OEM missing-font prompt during our own Documents.Open."""
+    import win32gui as g
+    import win32process as wp
+    if (not g.IsWindow(hwnd) or wp.GetWindowThreadProcessId(hwnd)[1] != pid
+            or g.IsWindowEnabled(hwnd) or g.GetWindowText(hwnd) != blank_title):
+        return
+    found = []
+    def check(w, _):
+        if (wp.GetWindowThreadProcessId(w)[1] == pid and g.GetClassName(w) == "#32770"
+                and g.IsWindowVisible(w) and g.IsWindowEnabled(w) and g.GetAncestor(w, 3) == hwnd):
+            found.append(w)
+    g.EnumWindows(check, None)
+    if len(found) != 1 or g.GetWindowText(found[0]) != "缺少 SHX 文件":
+        return
+    w, = found
+    texts = {1: "为每个 SHX 文件指定替换文件", 2: "忽略缺少的 SHX 文件并继续",
+             14014: "始终执行我的当前选择"}
+    for i, caption in texts.items():
+        c = g.GetDlgItem(w, i)
+        if (not c or g.GetClassName(c) != "Button" or not g.IsWindowVisible(c)
+                or not g.IsWindowEnabled(c) or read_text(c).splitlines()[:1] != [caption]):
+            return
+    if api(g.GetDlgItem(w, 14014), 240) == 0:
+        return w
+
+
+def _open_copy(app, path, ignore_missing_shx, warnings):
+    if not ignore_missing_shx:
+        app.Documents.Open(str(path))
+        return
+    import threading
+    import win32gui as g
+    import win32process as wp
+    stop = threading.Event()
+    hwnd = int(app.HWND)
+    pid = wp.GetWindowThreadProcessId(hwnd)[1]
+    blank_title = g.GetWindowText(hwnd)
+    if not blank_title.endswith("[Drawing1.dwg]") or not g.IsWindowEnabled(hwnd):
+        raise ValueError("空白文档状态已改变，未打开图纸")
+
+    def watch():
+        while not stop.wait(.2):
+            try:
+                w = _shx_dialog(pid, hwnd, blank_title)
+                if w and _shx_dialog(pid, hwnd, blank_title) == w and not stop.is_set():
+                    g.PostMessage(w, WM_COMMAND, 2, g.GetDlgItem(w, 2))
+                    warnings.append("missing_shx")
+                    return
+            except Exception:
+                return
+
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        app.Documents.Open(str(path))
+    finally:
+        stop.set()
+        thread.join(timeout=1)
+
+
+def document(module, path, allow_blank=False, ignore_missing_shx=False, warnings=None):
+    import pythoncom
+
+    # During startup ROT may still resolve to the previously launched profile.
+    # Retry only this read-only lookup. Open or send at most once.
+    deadline = time.monotonic() + (12 if allow_blank else 0)
+    while True:
+        try:
+            doc = _active_document(module, path)
+            break
+        except (ValueError, pythoncom.com_error) as exc:
+            if isinstance(exc, ValueError) and str(exc) != "COM 指向另一模块，不派发":
+                raise
+            if time.monotonic() >= deadline:
+                raise ValueError("COM 尚未绑定目标模块，未派发。请稍后重新检查。") from exc
+            time.sleep(0.35)
+    app = doc.Application
+    if str(doc.GetVariable("CPROFILE")).upper() != module + "2025":
+        raise ValueError("当前中望配置与目标模块不同，未切换图纸")
     if (
         allow_blank
         and not doc.FullName
         and doc.Name == "Drawing1.dwg"
         and app.Documents.Count == 1
-        and (module in SETTINGS or not doc.GetVariable("DBMOD"))
+        and not doc.GetVariable("DBMOD")
         and not doc.GetVariable("CMDACTIVE")
     ):
-        app.Documents.Open(str(path))
+        _open_copy(app, path, ignore_missing_shx, warnings if warnings is not None else [])
         doc = app.ActiveDocument
-    if Path(doc.FullName) != path or doc.ReadOnly:
+    if (Path(doc.FullName) != path or doc.ReadOnly
+            or str(doc.GetVariable("CPROFILE")).upper() != module + "2025"):
         raise ValueError("请核对对应模块和工作副本")
     return doc
 
@@ -363,56 +460,93 @@ for mod,(fields,captions) in PROFILES.items():
     LIMITS[alias]={}
 
 
-def prepare(module, drawing, execute=False):
-    import msvcrt
+def capabilities(module):
+    """Describe the installed menu and adapter contract, not this machine's simulation status."""
+    from suite_profiles import REPORTS
+    m = b.module(module)
+    actions = b.CAT[m]["actions"]
+    dialogs = []
+    for name, cmd in COMMANDS.items():
+        if MODULES[name] != m:
+            continue
+        fields = FIELDS[name]
+        modes = ["preview", "read", "test"]
+        modes.extend(["submit"] if name == WIND else ["apply", "roundtrip"])
+        dialogs.append(dict(dialog=name, title=TITLES.get(name, name), command=cmd,
+                            menu_detected=cmd in actions, modes=modes,
+                            writable=[k for k, (_, cls) in fields.items() if cls == "Edit"],
+                            read_only=[k for k, (_, cls) in fields.items() if cls != "Edit"],
+                            limits=LIMITS[name], region_mm=name == SUN))
+    calculate = {"BECH": "LJ_QNFH", "ITES": "LJ_V_ZRSW", "PHES": "LJ_P_NHFX","BPV":"LJ_RZ_GFFD"}.get(m)
+    formats = ["excel","word"] if m == "BECH" else ["word"]
+    # Only mark combinations with verified real reports, never just a matching menu.
+    sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES")
+    return dict(parameters=dialogs, expected_required_for=["apply", "roundtrip", "submit"],
+                report=dict(command=REPORTS[m], menu_detected=REPORTS[m] in actions,
+                            calculate_command=calculate, calculate_required=m == "PHES",
+                            calculate_menu_detected=bool(calculate and calculate in actions),
+                            calculate_experimental=m=="BPV",
+                            requires_weather_site_for_calculation=m=="BPV",
+                            formats=formats, sample_exports=formats if sampled else [],
+                            pdf_via="WPS" if sampled else None,
+                            evidence="sample_export" if sampled else "not_yet_verified"),
+                note="sample_exports 为示例实测记录。当前副本请用 native_doctor 与具体任务的回执核验。")
+
+
+def prepare(module, drawing, execute=False, ignore_missing_shx=False):
+    import native_tasks
     import subprocess
     import sys
 
-    if module not in MODULES.values():
+    module = b.module(module)
+    if module not in MODULES.values() and module not in SETTINGS:
         raise ValueError("没有适配该模块")
     path = h.case_path(module, drawing)
-    profile = dict(module=module, drawing=str(path), native_verified=False)
+    profile = dict(module=module, drawing=str(path), native_verified=False, ignore_missing_shx=ignore_missing_shx)
     if not execute:
         return dict(**profile, state="preview")
-    ROOT.mkdir(exist_ok=True)
-    with (ROOT / "cad.lock").open("a+b") as lock:
-        lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        if not hosts(module):
-            launcher = b.SUITE / (module + "2025") / (module + "2025Z.exe")
-            if not launcher.is_file() or launcher.resolve() != launcher:
-                raise ValueError("启动程序路径异常")
-            subprocess.Popen(
-                [str(launcher)],
-                cwd=launcher.parent,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            return dict(**profile, state="waiting_login", note="登录后再次调用以连接，切勿在此提交凭据")
+    with native_tasks.cad_lock(ROOT):
+        from cad_runtime import doctor, launch, HINTS
+        check = doctor(module, str(path))["modules"][0]
+        state = check["state"]
+        if state == "not_running":
+            method = launch(module)
+            return dict(**profile, state="starting", launch_method=method,
+                        note="已请求启动。用 native_doctor 查看进度，若软件提示登录请在软件内完成。")
+        if state not in ("loaded", "ready", "module_not_ready"):
+            return dict(**profile, state=state, reason=HINTS[state])
+        if state == "module_not_ready" and (module in SETTINGS or "codex_package" in check["identities"]):
+            return dict(**profile, state=state, reason=HINTS[state], missing_components=check["missing_components"])
         try:
             p = subprocess.run(
-                [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "prepare", module, str(path)],
+                [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "prepare", module, str(path),
+                 "ignore_missing_shx" if ignore_missing_shx else "require_fonts"],
                 cwd=b.BASE,
                 creationflags=subprocess.CREATE_NO_WINDOW,
-                timeout=24,
+                timeout=45,
                 capture_output=True,
             )
             if not p.returncode:
-                return dict(**profile, state="ready")
+                warnings = []
+                if "missing_shx" in p.stdout.decode("utf8", "replace").splitlines():
+                    warnings.append("本次忽略了缺失的 SHX。部分文字或符号可能不显示，出图前请补齐字体。")
+                return dict(**profile, state="ready", warnings=warnings)
             return dict(
                 **profile,
                 state="blocked",
                 reason=p.stdout.decode("utf8", "replace").strip()[:160] or "请核对授权、当前图纸和模块依赖",
             )
         except subprocess.TimeoutExpired:
+            state = doctor(module, str(path))["modules"][0]["state"]
+            if state in ("license_missing", "waiting_login", "operator_required", "missing_shx", "dialog_open"):
+                return dict(**profile, state=state, reason=HINTS[state])
             return dict(**profile, state="unconfirmed", reason="连接超时，未重发，请检查登录或插件提示")
 
 
-def attach(module, path):
+def attach(module, path, ignore_missing_shx=False, warnings=None):
     import psutil
 
-    doc = document(module, path, True)
+    doc = document(module, path, True, ignore_missing_shx, warnings)
     if doc.GetVariable("CMDACTIVE"):
         raise ValueError("CAD 正忙")
     (pid,) = hosts(module)
@@ -424,8 +558,8 @@ def attach(module, path):
 
     if loaded(target):
         return
-    if module in SETTINGS:
-        raise ValueError("业务组件未就绪，暂不派发")
+    if module in SETTINGS or not loaded(target.parent/"swr_StartUp.zrx"):
+        raise ValueError("未确认对应模块正常启动，请先检查软件登录和授权")
     dll = b.BASE / "native/GBSParameters.dll"
     if not dll.is_file() or dll.resolve() != dll or '"' in str(dll):
         raise ValueError("请编译参数插件")
@@ -519,7 +653,7 @@ def open_read(name, path, values, action, expected, submit=False):
 
 
 def operate(name, drawing, values, mode, expected=None, region_mm=None):
-    import msvcrt
+    import native_tasks as tasks
 
     if mode not in ("preview", "read", "test", "apply", "submit", "roundtrip"):
         raise ValueError("操作类型错误")
@@ -570,10 +704,12 @@ def operate(name, drawing, values, mode, expected=None, region_mm=None):
     )
     if mode == "preview":
         return result
-    ROOT.mkdir(exist_ok=True)
-    with (ROOT / "cad.lock").open("a+b") as lock:
-        lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    with tasks.cad_lock(ROOT):
+        try:
+            host = tasks.pin(module, path)
+        except tasks.HostUnavailable as exc:
+            return exc.result(result)
+        tasks.idle_document(host,module,path)
         return exchange(result, path)
 
 
@@ -742,7 +878,11 @@ if __name__ == "__main__":
         d.SendCommand("LJ_RZ_QYFX\n")
     elif key == "prepare":
         try:
-            attach(sys.argv[2], h.case_path(sys.argv[2], sys.argv[3]))
+            notices = []
+            attach(sys.argv[2], h.case_path(sys.argv[2], sys.argv[3]),
+                   sys.argv[4:] == ["ignore_missing_shx"], notices)
+            for notice in notices:
+                print(notice)
         except ValueError as e:
             print(e)
             sys.exit(1)

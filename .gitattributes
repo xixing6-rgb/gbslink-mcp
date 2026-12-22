@@ -1,0 +1,2 @@
+# Windows command scripts must keep CRLF in source archives and checkouts.
+*.cmd text eol=crlf

@@ -30,7 +30,12 @@ namespace ZwSoft.ZwCAD.ApplicationServices {
  public static class Application {
   public static Docs DocumentManager=new Docs();
   public static string Prompt="";
-  public static object GetSystemVariable(string name){if(name=="LASTPROMPT")return Prompt;return 0;}
+  public static string Profile="";
+  public static object GetSystemVariable(string name){
+    if(name=="LASTPROMPT")return Prompt;
+    if(name=="CPROFILE")return Profile;
+    return 0;
+  }
   public static event EventHandler Idle;
   public static void Tick(){Idle(null,EventArgs.Empty);}
  }
@@ -46,6 +51,7 @@ public class FakeCad {
     Directory.CreateDirectory(Path.GetDirectoryName(file));
     File.WriteAllText(file,"mock");
     Application.DocumentManager.MdiActiveDocument=new Document(file);
+    Application.Profile=m+"2025";
     Link.Bind(m);
    } else {
     Environment.SetEnvironmentVariable("TEST_RESULT",line);

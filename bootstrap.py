@@ -1,10 +1,16 @@
 from pathlib import Path
-import argparse,sys,os,subprocess,venv,json,tomllib,shutil
+import argparse,sys,os,subprocess,venv,json,tomllib
 BASE=Path(__file__).resolve().parent
 PY=BASE/'.venv/Scripts/python.exe'
 os.chdir(BASE)
 def run(*args):
  subprocess.run([str(s) for s in args],check=True,cwd=BASE)
+def install_requirements(name):
+ # A project may be upgraded from a different launcher than the active venv.
+ version=subprocess.check_output([str(PY),'-c','import sys; print("%d.%d"%sys.version_info[:2])'],text=True).strip()
+ constraints=['-c','constraints-win-py314.txt'] if version=='3.14' else []
+ run(PY,'-m','pip','install','--disable-pip-version-check','--only-binary=:all:',*constraints,'-r',name)
+ run(PY,'-m','pip','check','--disable-pip-version-check')
 def write_settings(target):
  from paths import CFG,known_root,candidates,configured
  chosen=Path(target.strip('"')).expanduser().resolve() if target else configured()
@@ -33,7 +39,7 @@ def generate():
  compiled=False
  if active and all(f.is_file() for f in [compiler,*refs]):
   try:
-   run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSLink.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/Link.cs',BASE/'native/Catalog.cs',BASE/'native/SunGrid.cs')
+   run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSLink.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/Link.cs',BASE/'native/Catalog.cs',BASE/'native/SunGrid.cs',BASE/'native/DrawingExport.cs')
    run(compiler,'/nologo','/codepage:65001','/target:library','/platform:x64','/optimize+','/out:'+str(BASE/'native/GBSParameters.new.dll'),*['/r:'+str(f) for f in refs],BASE/'native/ParameterModules.cs')
    (dll.parent/'GBSParameters.new.dll').replace(dll.parent/'GBSParameters.dll')
    (dll.parent/'GBSLink.new.dll').replace(dll)
@@ -48,7 +54,7 @@ def generate():
  env={'PYTHONUTF8':'1','COMSPEC':os.environ['COMSPEC'],'SYSTEMROOT':os.environ['SYSTEMROOT']}
  if os.getenv('GBSLINK_SUITE'):env['GBSLINK_SUITE']=str(SUITE)
  cfg=dict(command=str(PY),args=args,env=env)
- toml='[mcp_servers.gbs_link]\ncommand = '+quote(PY)+'\nargs = '+json.dumps(args,ensure_ascii=False)+'\nstartup_timeout_sec = 45\ntool_timeout_sec = 90\n\n[mcp_servers.gbs_link.env]\n'
+ toml='[mcp_servers.gbs_link]\ncommand = '+quote(PY)+'\nargs = '+json.dumps(args,ensure_ascii=False)+'\nstartup_timeout_sec = 90\ntool_timeout_sec = 480\n\n[mcp_servers.gbs_link.env]\n'
  toml+=''.join(k+' = '+json.dumps(v,ensure_ascii=False)+'\n' for k,v in env.items())
  parsed=tomllib.loads(toml)['mcp_servers']['gbs_link']
  assert Path(parsed['command'])==PY and parsed['args']==args and parsed['env']==env
@@ -67,10 +73,10 @@ def main():
  if a.action=='setup':
   write_settings(a.suite)
   if not PY.exists():venv.EnvBuilder(with_pip=True).create(BASE/'.venv')
-  run(PY,'-m','pip','install','--disable-pip-version-check','--only-binary=:all:','-r','requirements.txt')
+  install_requirements('requirements.txt')
   run(PY,'-X','utf8',BASE/'bootstrap.py','generate')
  if not PY.is_file():raise SystemExit('请先运行 01-setup.cmd。')
  if a.action=='solvers':
-  run(PY,'-m','pip','install','--disable-pip-version-check','--only-binary=:all:','-r','solvers.txt')
+  install_requirements('solvers.txt')
  run(PY,'-X','utf8',BASE/'selfcheck.py',*(['--demo'] if a.action=='demo' else []))
 if __name__=='__main__': main()
