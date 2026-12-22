@@ -218,6 +218,9 @@ def source(run):
     import native_report
 
     rec = native_report.read(run)
+    if rec.get("ceeb_book"):
+        import carbon_books
+        return carbon_books.source(run, rec)
     evidence = rec.get("report", {})
     if (
         rec.get("module") != "CEEB"
@@ -271,6 +274,10 @@ def csv_content(result, pair):
         for row in rows:
             writer.writerow([escape_cell(str(value))[0] for value in row])
         return f.getvalue().encode("utf-8-sig")
+
+    if result.get("ceeb_book"):
+        import carbon_books
+        return carbon_books.csv_content(result,table)
 
     totals = [
         ("设计强度", "design_kgco2_m2_a", "kgCO2/(m2·a)", ""),
@@ -336,7 +343,8 @@ def native_files(pair):
         raw = Path(name)
         which = "reference" if raw.stem.casefold().endswith("_ceeb_ref") else "design"
         files["carbon_" + which + raw.suffix.lower()] = (name, sha)
-    if len(files) != 4:
+    if (len(files) != (2 if "project" in pair and "values" in pair else 4)
+        or not {"carbon_design.esr","carbon_design.nr"}<=files.keys()):
         raise ValueError("碳排原始文件组不完整")
     return files
 
@@ -361,7 +369,10 @@ def analysis(
                 (stage / name).write_bytes(content)
                 files.append(stage / name)
         if export_board:
-            from carbon_board import render
+            if result.get("ceeb_book"):
+                from carbon_home_board import render
+            else:
+                from carbon_board import render
 
             files.extend(render(stage, result, pair))
         if include_native_data:
@@ -384,6 +395,8 @@ def analysis(
             export_id=dest.name,
             summary=str(dest / "summary.json"),
             include_native_data=include_native_data,
+            export_csv=export_csv,
+            export_board=export_board,
             outputs=[
                 {"file": str(dest / f.name), "sha256": h.digest(f)} for f in files
             ],

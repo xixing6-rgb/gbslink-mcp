@@ -1,6 +1,6 @@
 # 离线成果交付与接收核对
 
-GBSLink 0.16.0　·　Windows x64
+GBSLink 0.17.0　·　Windows x64
 
 忘记任务号时，调用 `native_history` 并传入 `{"view":"candidate"}`。按需指定模块和工作图，核对每条记录对应的来源。候选仍需执行下方的归档预览。详见[找回任务](history.md)。
 
@@ -17,7 +17,9 @@ GBSLink 0.16.0　·　Windows x64
 | `native_artifact_scan` | 有 `files_captured` 记录的命令 `run` | 校验已记录的变化文件。不纳入输入图、运行日志和纯文本文件。一般扫描列表不能替代命令回执 |
 | `GBSDWG`、`GBSDXF` | 这条 CAD 命令的 `job_id` | 结束回执、读回记录、文件摘要。DXF 仅独立读取时会注明 |
 | `native_annual_load` | 生成图表或 CSV 后的 `export_id` | 逐时源表及已选导出物 |
-| `native_carbon_analysis` | 生成复核成果后的 `export_id` | 对照原生 Word 和两组 ESR、NR 重建 CSV，复核原始摘要。`include_native_data=true` 时另附四份文件 |
+| `native_sponge_analysis` | 有 CSV 或复核图的 `export_id` | 从 SPON 专篇复读汇总、分区和设施，复核差异及所选文件 |
+| `project_daylight_board` | `export_id` | 回查独立试算的来源、参数与测点结果，交付统计图表和 CSV。原工程网格须按项目权限另行保管 |
+| `native_carbon_analysis` | 生成复核成果后的 `export_id` | 对照原生 Word 和 ESR、NR 重建 CSV，复核原始摘要。`include_native_data=true` 另附公建四份或住宅两份数据文件 |
 | `native_pv_yield` | 生成图表或 CSV 后的 `export_id` | 绑定报告时复核图纸、源文件、Word 及已识别的月表和逐年表。收录已关联的工程、经济分析和发电数据 |
 | `native_wind_status` | `recovery_diagnostics.export_id` | 复跑或对照的图表和 CSV。原参数记录摘要与各季诊断必须相符 |
 | `native_wind_batch_status` | 已导出批次的 `export_id` | 先核对来源是否仍有效。打包时重查图纸、参数、原输入、网格、场文件与日志。逐单元 CSV 复核速度分量、运动压力和面积加权值 |
@@ -98,6 +100,10 @@ GBSLink 0.16.0　·　Windows x64
 ## 本机验收结果
 
 2026-12-22 至 23 日，斯维尔绿建 2025 与 ZWCAD OEM 2021。各样例的工程地点和工况不同，验收数字只用于核对连接器。
+
+### 0.17.0
+
+[住宅、海绵与采光](verification-0.17.md)分别打包，含 48、38、118 个文件。住宅包核对单套 ESR、NR，海绵包保留表间冲突，工程采光包保留不同计算精度的配对结果。工程采光来自独立求解器，不能当作 DALI 的原生报告。
 
 ### 0.16.0
 

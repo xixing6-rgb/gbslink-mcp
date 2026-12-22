@@ -8,6 +8,8 @@ expected={'native_parameters','native_wind_status','native_wind_recover','native
 expected.update({'workflow_status','workflow_render','workflow_stop','native_run','native_collect','handoff_create','handoff_status',
                  'handoff_return','native_profile','model_audit','project_sungrid','study_run','report_table',
                  'drawing_rules','native_artifacts','native_board','sungrid_board','sun_labels','sun_native_board','native_report','native_report_status','native_artifact_scan','native_artifact_status','native_pdf_export'})
+expected.update({'project_daylight','project_daylight_resume','project_daylight_status','project_daylight_board'})
+expected.update({'native_case_copy','native_sponge_analysis'})
 expected.update({'native_doctor','native_annual_load','native_artifact_collect','native_pv_yield'})
 expected.update({'native_delivery','native_delivery_check','native_report_images','native_report_tables','native_history'})
 async def check():

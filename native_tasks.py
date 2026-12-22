@@ -140,15 +140,21 @@ def pin(module, path, report=False):
 
 def same_host(host, module):
     from cad_connect import hosts
+    from cad_runtime import HINTS, window_state, access_state
     import cad_notice
 
     if hosts(module) != [host["pid"]] or abs(psutil.Process(host["pid"]).create_time() - host["born"]) > 0.01:
         raise ValueError("宿主进程已切换，未重发指令")
-    if cad_notice.disconnected(host["pid"], host["hwnd"]):
-        from cad_runtime import HINTS
-
+    current = window_state(host["pid"])
+    if current.get("main_hwnd") != host["hwnd"]:
+        raise ValueError("宿主主窗口已切换，未重发指令")
+    reason = access_state(current)
+    if not reason and current.get("modal") and cad_notice.disconnected(host["pid"], host["hwnd"]):
+        reason = "license_disconnected"
+    if reason == "license_disconnected":
         cad_notice.persist(host["pid"])
-        raise HostUnavailable("license_disconnected", HINTS["license_disconnected"])
+    if reason:
+        raise HostUnavailable(reason,HINTS[reason])
 
 
 def idle_document(host, module, path):

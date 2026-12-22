@@ -219,6 +219,10 @@ def bound_pair(path, rec):
 
 
 def confirm_report(path, rec, evidence):
+    if rec.get("ceeb_book"):
+        import carbon_books
+        carbon_books.confirm(path,rec,evidence)
+        return
     bound_pair(path, rec)
     compare_totals(evidence["carbon_totals"], rec["carbon_summary"])
     evidence["carbon_totals_checked"] = True

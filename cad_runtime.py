@@ -48,6 +48,7 @@ HINTS = {
     "host_not_unique": "有多个同模块进程。请保留目标副本所在会话，避免重复启动。",
     "waiting_login": "仅在厂商软件中完成登录，随后查询原任务或重查就绪状态。",
     "license_missing": "厂商提示找不到该产品授权信息。请核对该模块、版本与账号授权，必要时联系授权管理员。已停止，不重试登录。",
+    "license_review": "中望弹窗同时提到模块授权、有效期与网络。请在厂商软件中核对授权状态和网络。无法单凭此提示确定原因，未操作弹窗或重发命令。",
     "license_disconnected": "当前模块提示网络服务断开或未发现网络服务。请保留工作，检查服务后从厂商入口重新打开该模块并登录。未重发命令。",
     "operator_required": "存在授权或安全提示。请在软件内核实，保留当前安全设置。",
     "dialog_open": "原生窗口仍在等待或计算。请查原任务，勿重复派发。",
@@ -98,8 +99,20 @@ def license_notice(text):
     return bool(re.fullmatch(r"找不到该产品授权信息[!！。]?", text.strip()))
 
 
-def product_message(pid, message):
-    """Match only the static text in a ZWCAD notice. Never inspect the sign-in form itself."""
+def notice_kind(text):
+    """An ambiguous expiry/network warning is not evidence that a licence actually expired."""
+    if license_notice(text):
+        return "license_missing"
+    if cad_notice.network_stop(text):
+        return "license_disconnected"
+    if (len(text)<=160 and all(k in text for k in ("模块","授权","到期","网络"))
+            and not re.search(r"未到期|尚未到期|未过期|未失效", text)):
+        return "license_review"
+    return None
+
+
+def static_notice(pid, message):
+    """Classify one static ZWCAD message. Never inspect the sign-in form or return its content."""
     import ctypes as ct
     import win32gui as gui
     import win32process as wp
@@ -111,33 +124,45 @@ def product_message(pid, message):
         or gui.GetWindowText(message) != "ZWCAD"
         or not gui.IsWindowVisible(message)
     ):
-        return False
+        return None
     # Standard message boxes expose a single static message under IDC_STATIC.
     # Reading via a bounded request also works with a hung application.
     send = ct.WinDLL("user32").SendMessageTimeoutW
     send.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ct.POINTER(ct.c_size_t)]
     send.restype = ct.c_ssize_t
-    found = []
+    controls = []
 
     def inspect(c, _):
-        if (
-            gui.GetParent(c) != message
-            or gui.GetClassName(c) != "Static"
-            or wp.GetWindowThreadProcessId(c)[1] != pid
-            or not gui.IsWindowVisible(c)
-        ):
-            return
-        buf = ct.create_unicode_buffer(64)
-        size = ct.c_size_t()
-        if (
-            send(c, 13, len(buf), ct.addressof(buf), 0x22, 200, ct.byref(size))
-            and size.value
-            and buf.value.strip()
-        ):
-            found.append(license_notice(buf.value))
+        if gui.IsWindowVisible(c):
+            controls.append((c,gui.GetClassName(c),gui.GetParent(c),wp.GetWindowThreadProcessId(c)[1]))
 
     gui.EnumChildWindows(message, inspect, None)
-    return found == [True]
+    if any(parent!=message or owner!=pid or kind not in ("Static","Button")
+           for _,kind,parent,owner in controls):
+        return None
+    boxes=[c for c,kind,_,_ in controls if kind=="Static"]
+    if not 1<=len(boxes)<=3:
+        return None
+    found=[]
+    for c in boxes:
+        if (gui.GetParent(c)!=message or gui.GetClassName(c)!="Static" or
+            wp.GetWindowThreadProcessId(c)[1]!=pid or not gui.IsWindowVisible(c)):
+            return None
+        buf = ct.create_unicode_buffer(162)
+        size = ct.c_size_t()
+        if not send(c, 13, len(buf), ct.addressof(buf), 0x22, 200, ct.byref(size)) or size.value>=len(buf)-1:
+            return None
+        if size.value and buf.value.strip():
+            found.append(notice_kind(buf.value))
+    return found[0] if len(found)==1 else None
+
+
+def access_state(info):
+    for key,state in (("license_missing","license_missing"),("license_disconnected","license_disconnected"),
+                      ("license_review","license_review"),("login","waiting_login"),("protected","operator_required")):
+        if info.get(key):
+            return state
+    return None
 
 
 def window_state(pid, path=None):
@@ -176,8 +201,14 @@ def window_state(pid, path=None):
                 notices.append(w)
 
     gui.EnumWindows(check, None)
-    if info["login"] and any(product_message(pid, w) for w in notices):
-        info["license_missing"] = True
+    if info["main_hwnd"]:
+        for w in notices:
+            if gui.GetAncestor(w,3)!=info["main_hwnd"]:
+                continue
+            notice=static_notice(pid,w)
+            if notice:
+                info[notice]=True
+                info["protected"]=True
     if (info["main_hwnd"] and not any(info.get(k) for k in ("login", "protected", "modal"))
             and cad_notice.disconnected(pid, info["main_hwnd"])):
         info["license_disconnected"] = True
@@ -187,17 +218,10 @@ def window_state(pid, path=None):
 def check_session(pid, path):
     """Gate a live plugin submit too, even if it already has a ready heartbeat."""
     current = window_state(pid, path)
-    for flag, state in (
-        ("license_missing", "license_missing"),
-        ("license_disconnected", "license_disconnected"),
-        ("login", "waiting_login"),
-        ("protected", "operator_required"),
-    ):
-        if current.get(flag):
-            if state == "license_disconnected":
-                cad_notice.persist(pid)
-            return state
-    return None
+    state=access_state(current)
+    if state=="license_disconnected":
+        cad_notice.persist(pid)
+    return state
 
 
 def classify(installed, ids, window, missing, conflict=False, ready=False, busy=False):
@@ -207,14 +231,9 @@ def classify(installed, ids, window, missing, conflict=False, ready=False, busy=
         return "not_running"
     if len(ids) != 1:
         return "host_not_unique"
-    if window.get("license_missing"):
-        return "license_missing"
-    if window.get("license_disconnected"):
-        return "license_disconnected"
-    if window.get("login"):
-        return "waiting_login"
-    if window.get("protected"):
-        return "operator_required"
+    gate=access_state(window)
+    if gate:
+        return gate
     if window.get("missing_shx"):
         return "missing_shx"
     if window.get("modal"):
@@ -263,7 +282,7 @@ def describe(m, ids, path, sessions, identity):
     state = classify(installed, ids, window, missing, conflict, ready, busy)
     if state == "not_running" and launch_pending(m):
         state = "launch_pending"
-    if error and state not in ("license_missing", "license_disconnected", "waiting_login", "operator_required"):
+    if error and state not in ("license_missing", "license_disconnected", "license_review", "waiting_login", "operator_required"):
         state = "unavailable"
     return dict(
         module=m,
@@ -299,21 +318,29 @@ def report_stage(m, code, prompt):
         return "ceeb_reference_carbon"
 
 
+PROBE_SECONDS = 30
+
+
 def busy_probe(m, path, row):
     """Return only a known menu code or a generic busy flag, never the command line."""
     import json
 
+    started = time.monotonic()
+    for key in ("cad_drawing_match","cad_command","cad_stage","cad_stage_source","cad_prompt_verified"):
+        row.pop(key,None)
+    row.update(cad_idle=None,cad_probe_timeout_s=PROBE_SECONDS)
     try:
         result = subprocess.run(
             [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "inspect", m, str(path)],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             cwd=b.BASE,
-            timeout=14,
+            timeout=PROBE_SECONDS,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         if result.returncode:
-            raise ValueError("no connection")
+            row.update(cad_probe="unavailable", next_step="未能绑定对应的 CAD 会话或图纸。核对活动副本，未重发命令。")
+            return
         status = json.loads(result.stdout.decode("utf-8"))
         if (
             not isinstance(status, dict)
@@ -327,6 +354,7 @@ def busy_probe(m, path, row):
         row["cad_drawing_match"] = True
         row["cad_command"] = status["menu"]
         row["cad_idle"] = status["idle"]
+        row["cad_probe"] = "idle" if status["idle"] else "busy"
         if not status["idle"]:
             row["state"] = "busy"
             row["next_step"] = HINTS["busy"]
@@ -344,9 +372,14 @@ def busy_probe(m, path, row):
                         "碳排专篇最近一次提示要求左下角插入点。先在副本上核实当前提示与位置，"
                         "不要把专篇当作 Word 或自动重发。报告书入口为 LJ_TPBG。"
                     )
-    except (ValueError, KeyError, OSError, subprocess.TimeoutExpired):
-        row["cad_idle"] = None
-        row["next_step"] = "尚未读到空闲状态，请查原任务和图纸。未重发命令。"
+    except subprocess.TimeoutExpired:
+        row.update(cad_probe="timeout", next_step="只读检查超时，CAD 是否空闲未知。请查原任务，未重发命令。")
+    except OSError:
+        row.update(cad_probe="unavailable", next_step="本机只读检查不可用，请检查运行环境。未重发命令。")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        row.update(cad_probe="invalid_response", next_step="未能核实只读检查结果，请查原任务和图纸。未重发命令。")
+    finally:
+        row["cad_probe_elapsed_s"] = round(max(0,time.monotonic()-started),3)
 
 
 def doctor(module="", drawing="", probe=False):

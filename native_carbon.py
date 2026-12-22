@@ -205,8 +205,8 @@ def send(out, record):
     if (
         record.get("module") != "CEEB"
         or record.get("calculate") is not True
-        or record.get("command") != REPORT
-        or report.config("CEEB", True) != REPORT
+        or record.get("command") != (CALC if record.get("ceeb_book") else REPORT)
+        or report.config("CEEB", True,record.get("ceeb_book","")) != record.get("command")
         or record.get("report_phase") != "carbon_start"
     ):
         raise ValueError("碳排子任务未获确认")
@@ -220,7 +220,7 @@ def send(out, record):
 
 
 def calculate(out, rec, save, script):
-    """Run the fixed two-building fast calculation, then return to the same idle drawing."""
+    """Run either the two-building comparison or the explicit residential results-page route."""
     import subprocess
     import sys
 
@@ -232,6 +232,10 @@ def calculate(out, rec, save, script):
     host = rec["host"]
     carbon_data.require_empty(path)
     rec.update(state="working", carbon_started=time.time())
+    residential=None
+    if rec.get("ceeb_book"):
+        import carbon_scope
+        residential=carbon_scope.Export(out,rec)
 
     def mark(phase, text):
         rec["steps"].append(text)
@@ -272,8 +276,18 @@ def calculate(out, rec, save, script):
                         mark("carbon_load", "负荷计算 / 是")
                     elif time.monotonic() - started > 45:
                         raise ValueError("未观察到负荷计算询问，未重发或采用旧结果")
+                elif residential is not None:
+                    if phase=="carbon_return" and client.poll()==0 and not info.get("modal"):
+                        residential.finish(path)
+                        progress.mark(rec,"exported",save,force=True)
+                        return
+                    residential.step(path,mark)
                 elif phase == "carbon_load":
                     target = _energy_question(path, host)
+                    if not target:
+                        import native_report
+                        if native_report.form("CEEB",path)[1]=="计算设置":
+                            raise ValueError("出现住宅计算设置，需先指定 ceeb_book，未自动采用其他模板")
                     if target:
                         _accept_energy(path, host, target, out)
                         mark("carbon_energy", "能耗可选项配置 / 沿用当前选项")

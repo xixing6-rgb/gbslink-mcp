@@ -573,6 +573,26 @@ def current_name_conflict(existing, path):
     return any(Path(p).name.casefold() == path.name.casefold() for p in existing.values())
 
 
+def prepare_interruption(profile, before, after):
+    """Do not misdiagnose a disappeared/replaced CAD process as an authorization failure."""
+    from cad_runtime import HINTS
+    prior=before.get("pids",[])
+    current=after.get("pids",[])
+    state=after.get("state")
+    changed=(len(prior)==1 and (prior!=current or
+             (before.get("window",{}).get("main_hwnd") and after.get("window",{}).get("main_hwnd")
+              and before["window"]["main_hwnd"]!=after["window"]["main_hwnd"])))
+    if changed:
+        lost=not current
+        return dict(**profile,state="host_exited" if lost else "host_changed",
+            previous_pids=prior,current_pids=current,retried=False,open_verified=False,
+            reason=("打开副本期间中望进程已退出，未重发。请保留工作目录和锁文件，重查宿主，在新目录准备副本。"
+                    if lost else "打开副本期间宿主已改变，未重发。请核对当前图纸和进程。"))
+    if state in ("license_missing","license_disconnected","license_review","waiting_login","operator_required","missing_shx","dialog_open"):
+        return dict(**profile,state=state,reason=HINTS[state],retried=False,open_verified=False)
+    return None
+
+
 def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_report="", after_artifact=""):
     import native_tasks
     import subprocess
@@ -597,6 +617,8 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
         from cad_runtime import doctor, launch, HINTS
         check = doctor(module, str(previous))["modules"][0]
         state = check["state"]
+        if state in ("license_missing","license_review","waiting_login","operator_required"):
+            return dict(**profile, state=state, reason=HINTS[state], dispatched=False)
         if state == "license_disconnected":
             import cad_notice
 
@@ -635,15 +657,18 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
                 if "previous_modified" in p.stdout.decode("utf8", "replace").splitlines():
                     warnings.append("前一张测试图被中望标记为有改动，已保留原标签页，未保存或关闭。")
                 return dict(**profile, state="ready", warnings=warnings)
+            stopped=prepare_interruption(profile,check,doctor(module,str(path))["modules"][0])
+            if stopped:
+                return stopped
             return dict(
                 **profile,
                 state="blocked",
                 reason=p.stdout.decode("utf8", "replace").strip()[:160] or "请核对授权、当前图纸和模块依赖",
             )
         except subprocess.TimeoutExpired:
-            state = doctor(module, str(path))["modules"][0]["state"]
-            if state in ("license_missing", "license_disconnected", "waiting_login", "operator_required", "missing_shx", "dialog_open"):
-                return dict(**profile, state=state, reason=HINTS[state])
+            stopped=prepare_interruption(profile,check,doctor(module,str(path))["modules"][0])
+            if stopped:
+                return stopped
             return dict(**profile, state="unconfirmed", reason="连接超时，未重发，请检查登录或插件提示")
 
 

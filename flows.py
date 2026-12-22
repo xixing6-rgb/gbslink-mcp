@@ -189,7 +189,7 @@ def attach(d,a,p):
             except subprocess.TimeoutExpired:why='com_timeout_unconfirmed'
             attempted=why not in ('module_not_ready','com_unavailable_com_error','waiting_login')
             a['connection']=why
-            if why in ('license_missing','license_disconnected','different_plugin_loaded','another_drawing_active','com_host_mismatch','host_not_unique','operator_required','dialog_open','compile_required'):
+            if why in ('license_missing','license_disconnected','license_review','different_plugin_loaded','another_drawing_active','com_host_mismatch','host_not_unique','operator_required','dialog_open','compile_required'):
                 break
         update(d,a,'waiting_session' if attempted or s else 'waiting_login',
                note='等待授权和正确副本就绪。不会取消当前命令或操作登录窗口。')

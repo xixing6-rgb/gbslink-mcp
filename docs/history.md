@@ -1,6 +1,6 @@
 # 找回原生任务与核对报告
 
-GBSLink 0.16.0 · Windows x64 · 2026-12-23
+GBSLink 0.17.0 · Windows x64 · 2026-12-23
 
 客户端断开或换了对话时，先找原任务。查询过程不会启动 CAD、打开 Office、保存图纸或重新计算。任务存在当前安装目录中。换了安装目录时，请在原安装的客户端连接中查看和归档历史。只复制一份 JSON 到新目录会丢失绑定关系。
 
@@ -17,7 +17,7 @@ GBSLink 0.16.0 · Windows x64 · 2026-12-23
 | `module` | 省略时列出各模块及打包记录。打包记录可能包含多个模块，仅在省略模块筛选时列出 |
 | `drawing` | 需同时提供模块及现存的工作图。优先核对路径和记录里的 SHA-256。只有路径的回执会明确标记 `path_only` |
 | `view` | `all` 为全部，`active` 查仍在处理的任务，`attention` 查阻塞、中断或需复核的任务，`candidate` 查可尝试交付预览的编号 |
-| `kind` | `report` 报告、`parameters` 参数、`wind_batch` 通风批次、`artifact` 文件扫描、`pdf` 转换、`images` 原图、`tables` 正文表格、`cad` CAD 命令、`chart` 图表、`workflow` 原生工作流、`delivery` 已打包记录、`all` 全部 |
+| `kind` | `report` 报告、`parameters` 参数、`wind_batch` 通风批次、`daylight` 独立采光、`artifact` 文件扫描、`pdf` 转换、`images` 原图、`tables` 正文表格、`cad` CAD 命令、`chart` 图表、`workflow` 原生工作流、`delivery` 已打包记录、`all` 全部 |
 | `limit` 和 `offset` | 每页最多 32 条，默认 20 条。下一页传回 `next_offset`，为空即结束。按回执修改时间倒序，有任务更新时应刷新第一页 |
 | `related` | 传入任一已找到的编号。沿明确的来源编号找上游记录和同源导出物。没有明确来源的任务不会按时间或文件名自动合并 |
 
@@ -52,6 +52,8 @@ GBSLink 0.16.0 · Windows x64 · 2026-12-23
 ## 3　处理待复核项
 
 - `license_disconnected` 表示检测到厂商网络服务已断开的明确提示。先保护当前工作并核查网络服务，再从厂商入口重新启动并自行登录。停止状态按进程和启动时刻绑定，不记录命令正文和登录信息。
+- `license_review` 表示宿主明确提示授权问题，请在厂商软件核对。`host_exited`、`host_changed` 表示原宿主消失或发生变化。先复核工作图和已落盘成果，再决定是否另建副本。旧回执不会授权向新的进程继续派发命令。
+- 工程采光用 `project_daylight_status` 查任务。任务中断时先预览 `project_daylight_resume`，确认后用新编号跟进。报告与图表交付使用各自的回执。
 - `verify_sedu_layout` 表示旧版声环境 PDF 缺少版式复核，或修正过的图片缺少页内矢量检查。重新从原生 Word 转换并查看昼夜沿线图。若 `noise_sources_current=false`，先核对工作图、原件和计算记录，避免对同一副本反复发命令。详见[声环境实测](verification-0.14.md)。
 - `sun_tables` 是原生报告关联的三表复核图。`sun_labels` 来自图层标注。两者不能互代。`native_report_status` 中的 `sun_sources_current=false` 表示原任务仍在，图纸、原表、选表回执或 Word 已无法重新核验。
 - 已派发并结束的 `native_artifact_scan` 可将任务号传给 `native_prepare.after_artifact`。上一张图须仍在原宿主且文件摘要吻合。新副本须另建目录、更换图名。不自动保存或关闭旧图。与 `after_report` 互斥。

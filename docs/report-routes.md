@@ -31,18 +31,20 @@
 | BECS 节能 | `LJ_JNBG` 节能报告 | — | Word |
 | BESI 能耗 | `LJ_BSBG` 能耗报告 | — | Word |
 | BECH 负荷 | `LJ_FHLL` 负荷浏览 | `LJ_QNFH` 全年负荷 | Excel、Word |
-| CEEB 碳排放 | `LJ_TPBG` 报告书 | `LJ_TPJS` 碳排计算 → 报告书 | 公建快速样例，Word |
+| CEEB 碳排放 | `LJ_TPBG` 公建报告书 | 公建 `LJ_TPJS` → `LJ_TPBG`，住宅 `LJ_TPJS` 窗口内选报告 | 公建快速与住宅全生命周期 Word，住宅另外两类分步验证 |
 | ITES 热舒适 | `LJ_V_DBBG` 室温报告 | `LJ_V_ZRSW` 自然室温 | Word |
 | TERA 热环境 | `LJ_RD_RDBG` 热环报告 | — | Word |
 | PHES 超低能耗 | `LJ_P_NHFX` 能耗计算 → 能耗结果 → 报告书 | 必须显式 `calculate=true` | Word |
 | SEDU 声环境 | `LJ_ZS_ZSBG` 噪声报告 | `LJ_ZS_ZSJS` 噪声计算 → 昼夜彩图 → 噪声报告 | [高架桥样例精算两次，Word](verification-0.14.md) |
-| SPON 海绵 | `LJ_SC_HMZP` 海绵专篇 | — | Word |
+| SPON 海绵 | `LJ_SC_HMZP` 海绵专篇 | — | Word，已验证六字段补填、分区与指标复核 |
 
 表中“—”表示本工具的报告调用没有串联前置计算。已核验的文稿样本来自不同测试工程。表格只列 `native_report` 接入的入口。DALI 眩光报告、VENT 室内报告、SEDU 隔声报告等在本机菜单中另有命令，未计入这里的报告导出实测。
 
 ## 3　CEEB 旧任务为什么没有 Word
 
 0.13.0 已用两份独立副本实测报告书。需要补算负荷、能耗时，请按[联合计算与原始数据复核](verification-0.13.md)操作。直接导出旧结果不会自动补算。
+
+0.17.0 新增[住宅报告路径与实测边界](verification-0.17.md)。住宅需要 `calculate=true` 且显式传 `ceeb_book`。不要把公建的两条命令照搬到住宅，也不要依赖窗口上次记忆的报告类型。
 
 本机菜单中，`LJ_TPJS` 对应碳排计算，`LJ_TPBG` 对应报告书，`LJ_BSBB` 对应碳排专篇。专篇的文件类型与所选模版有关。在这次示例里，选中的“碳排放计算专篇”对应安装目录 `sys/ste` 下的 DWG。其他专篇也可能有 DOCX 模版，不能靠“专篇”二字推断文件类型。
 

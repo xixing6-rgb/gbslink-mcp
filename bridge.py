@@ -172,6 +172,9 @@ def status(jid):
  folder=JOBS/jid
  if (folder/'state.json').exists():
   a=read(folder/'state.json')
+  if a.get('kind')=='offscreen_daylight_v1':
+   from light_study import status as daylight_status
+   return daylight_status(jid)
   if a['state']=='done':a['result']=read(folder/'result.json')
   if a['state']=='running' and time.time()-a['epoch']>650:a['state']='timeout_unconfirmed'
   if a['state']=='queued' and time.time()-a['epoch']>60:a['state']='worker_unconfirmed'

@@ -17,7 +17,7 @@ def hosts(module):
 
 def connect(module, drawing):
     import native_params
-    from cad_runtime import component_paths, window_state
+    from cad_runtime import access_state, component_paths, window_state
     m = b.module(module)
     target = h.case_path(m, drawing)
     dll = b.BASE/'native/GBSLink.dll'
@@ -31,13 +31,12 @@ def connect(module, drawing):
     if any(p.name.lower()=='gbslink.dll' and p!=dll for p in mapped):
         return 'different_plugin_loaded'
     state = window_state(pid, target)
-    if state.get("license_disconnected"):
+    gate=access_state(state)
+    if gate=="license_disconnected":
         import cad_notice
         cad_notice.persist(pid)
         return "license_disconnected"
-    if state.get("license_missing"):return "license_missing"
-    if state["login"]:return "waiting_login"
-    if state["protected"]:return "operator_required"
+    if gate:return gate
     if state["modal"]:return "dialog_open"
     if not all(p in mapped for p in component_paths(m)):
         return 'module_not_ready'

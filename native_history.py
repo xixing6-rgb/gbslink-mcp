@@ -14,6 +14,7 @@ import handoff as h
 from native_tasks import worker_state
 
 _LAYOUT = {
+    "jobs": {"state.json":"daylight"},
     "studies": {
         "report.json": "report",
         "parameters.json": "parameters",
@@ -28,6 +29,7 @@ _LAYOUT = {
         "summary.json": "chart",
         "result.json": "chart",
         "delivery.json": "delivery",
+        "daylight.json": "chart",
     },
 }
 _KINDS = {"all", "cad"} | {kind for mapping in _LAYOUT.values() for kind in mapping.values()}
@@ -51,6 +53,7 @@ _ACTIVE = {
     "calculating",
 }
 _DONE = {
+    "rendered",
     "read",
     "restored",
     "reopened_match",
@@ -62,6 +65,7 @@ _DONE = {
     "carbon_checked",
     "noise_checked",
     "sun_checked",
+    "sponge_checked",
     "files_captured",
     "pong",
     "command_ended",
@@ -83,6 +87,9 @@ _STATES = (
     | _DONE
     | {
         "blocked",
+        "error",
+        "worker_unconfirmed",
+        "timeout_unconfirmed",
         "busy",
         "worker_interrupted",
         "failed",
@@ -111,6 +118,9 @@ _STATES = (
         "cad_in_use",
         "connection_blocked",
         "waiting_login",
+        "license_missing",
+        "license_review",
+        "license_disconnected",
         "license_unavailable",
         "pending",
         "timeout",
@@ -120,6 +130,7 @@ _STATES = (
     }
 )
 _LOOKUP = {
+    "daylight": ("project_daylight_status","job_id"),
     "wind_batch": ("native_wind_batch_status", "run"),
     "report": ("native_report_status", "run"),
     "artifact": ("native_artifact_status", "run"),
@@ -206,8 +217,14 @@ def _state_cad(reader, path, rec):
 
 
 def _chart(rec, path):
+    if path.name=="daylight.json":
+        _guard(rec.get("module")=="DALI" and rec["mode"]=="offline_daylight" and rec["native_verified"] is False
+               and rec["state"]=="rendered" and 1 <= len(rec["sources"]) <= 2)
+        return "DALI","daylight_board",rec["sources"][0]["job"]
     if rec.get("module") == "SUN" and rec.get("state") == "sun_checked":
         return "SUN", "sun_tables", rec["report_run"]
+    if rec.get("module") == "SPON" and rec.get("state") == "sponge_checked":
+        return "SPON", "sponge_tables", rec["report_run"]
     if rec.get("module") == "SEDU" and rec.get("state") == "noise_checked":
         return "SEDU", "noise", rec["report_run"]
     if rec.get("module") == "CEEB" and rec.get("state") == "carbon_checked":
@@ -237,6 +254,8 @@ def _candidate(kind, rec, state, subtype):
     if kind == "cad":
         return subtype in b.CAD_EXPORTS and state == "command_ended"
     if kind == "chart":
+        if subtype == "daylight_board":
+            return state=="rendered" and bool(rec.get("files"))
         if subtype == "wind" and rec.get("complete") is not True:
             return False
         return state in _DONE and any(rec.get(k) for k in ("outputs", "board", "exports"))
@@ -248,6 +267,8 @@ def _incomplete(kind, subtype, rec, path):
         if rec.get("report", {}).get("carbon_totals", {}).get("review_reference"):
             return "carbon_reference_not_positive"
     if kind == "chart":
+        if subtype=="daylight_board":
+            return "" if "light_sensors.csv" in rec["files"] else "light_sensors_missing"
         if Path(rec.get("summary", "")) != path:
             return "chart_path_missing"
         if subtype == "wind" and type(rec.get("iteration_cap")) is not int:
@@ -274,7 +295,14 @@ def _load(reader, rid, kind, path):
     if kind in ("report", "parameters", "artifact", "pdf", "delivery", "workflow"):
         legacy = kind == "parameters" and "run" not in rec and Path(rec.get("record", "")) == path
         _guard(legacy or rec.get("run") == rid)
-    if kind == "wind_batch":
+    if kind == "daylight":
+        from light_study import ROLE,status
+        if rec.get("kind")!=ROLE:
+            return None
+        _guard(m=="DALI" and rec.get("job")==rid and rec.get("native_verified") is False)
+        state=status(rid,verify=False)["state"]
+        subtype="offline_daylight"
+    elif kind == "wind_batch":
         from wind_batch import check
 
         _guard(rec.get("run") == rid and m == "VENT")
@@ -359,6 +387,15 @@ def _load(reader, rid, kind, path):
     }
     if source:
         row["source_id"] = source
+    if subtype in ("daylight_board","offline_daylight"):
+        row["native_verified"]=False
+        if subtype=="daylight_board" and len(rec["sources"])==2:
+            other=rec["sources"][1]["job"]
+            _guard(_ID.fullmatch(other) and other not in (source,rid))
+            row["comparison_id"]=other
+        if subtype=="offline_daylight" and rec.get("parent_job"):
+            _guard(_ID.fullmatch(rec["parent_job"]) and rec["parent_job"]!=rid)
+            row["resumed_from"]=rec["parent_job"]
     if issue:
         row["review"] = issue
     if kind in _LOOKUP:
@@ -393,9 +430,14 @@ def _binding(index, rid, visited=()):
             "tables": {"report", "pdf"},
             "pdf": {"report"},
             "wind_batch": {"parameters"},
-            "chart": {"parameters"} if row["subtype"] == "wind" else {"report"},
+            "chart": {"parameters"} if row["subtype"] == "wind" else ({"daylight"} if row["subtype"]=="daylight_board" else {"report"}),
         }
         _guard(parent["module"] == row["module"] and parent["kind"] in allowed[row["kind"]])
+        if row["subtype"]=="daylight_board":
+            _guard(parent["state"]=="done")
+            if row.get("comparison_id"):
+                check=index[row["comparison_id"]][0]
+                _guard(check["kind"]=="daylight" and check["state"]=="done")
         if row["kind"] == "wind_batch":
             _guard(parent["subtype"] == "submit" and parent["state"] == "inputs_verified")
         path, digest = _binding(index, source, visited + (rid,))
@@ -470,7 +512,7 @@ def search(module="", drawing="", kind="all", view="all", limit=20, offset=0, re
     for rid, (row, stamp, dwg, sha) in valid.items():
         if (m and m != row["module"]) or (kind != "all" and row["kind"] != kind):
             continue
-        if related and root(rid) != root(related):
+        if related and root(rid) != root(related) and row.get("comparison_id")!=related and valid[related][0].get("comparison_id")!=rid:
             continue
         state = row["state"]
         row["attention"] = "review" in row or (state not in _DONE and state not in _ACTIVE)

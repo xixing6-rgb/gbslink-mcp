@@ -21,7 +21,7 @@ MARKERS = {
     "BECS": ("建筑节能设计报告书",),
     "TERA": ("住区热环境设计报告书",),
     "BESI": ("建筑能效测评报告书", "建筑能耗计算书"),
-    "CEEB": ("碳排放计算专篇", "建筑碳排放", "建筑节能运行降碳报告书"),
+    "CEEB": ("碳排放计算专篇", "建筑碳排放", "建筑节能运行降碳报告书", "建筑可再生能源利用报告书", "建筑全能耗报告书"),
     "ITES": ("室内舒适温度达标比例报告", "自然室温", "室内热环境"),
     "SEDU": ("场地噪声", "室外噪声"),
     "BECH": ("全年负荷计算报告书",),
@@ -77,7 +77,9 @@ def verify(file, module, settings=None):
             if noise_layout.oversized(root):
                 extra["layout_warning"] = noise_layout.WARNING
         if module == "CEEB":
-            extra.update(carbon(root))
+            import carbon_books
+            book=next((k for k,v in carbon_books.TITLES.items() if text.startswith(v+"居住建筑")),None)
+            extra.update(carbon_books.read(root,book) if book else carbon(root))
             if extra["carbon_totals"].get("review_reference"):
                 extra["data_warning"] = "参照强度非正，不能据此判断降碳比例。请在新副本上核对负荷和能耗。"
             if "建筑运行碳排放指标不满足" in text:
@@ -331,6 +333,8 @@ def step(m, path, seen, record=None):
         options = ["下沉式绿地", "雨水花园", "生态植草沟", "透水铺装", "绿色屋顶", "雨水调蓄池", "截留设施"]
         selected = [s for i, s in enumerate(options, 1133) if n.api(button(i, s), 240) == 1]
         record["settings"] = dict(floor_area_m2=area, green_percent=green, zone=zone, measures=selected)
+        from sponge_data import fingerprints
+        record["overview_sha256"] = fingerprints(fields)
         record["export_window"] = w
         ident, caption = 1013, "生成专篇"
     elif m == "TERA" and title == "选择报告书":
@@ -414,10 +418,14 @@ def finish_sponge(path, prior, record):
     return "海绵专篇 / 退出"
 
 
-def config(m, calculate):
+def config(m, calculate, ceeb_book=""):
+    import carbon_books
+    carbon_books.validate(m,calculate,ceeb_book)
     if m not in REPORTS:
         raise ValueError("模块错误")
     route = report_route(m, b.CAT[m]["actions"], calculate)
+    if ceeb_book:
+        route=route[:1]
     if calculate and not route:
         raise ValueError("仅 ITES、PHES、BECH、BPV、CEEB、SEDU 有联合计算入口")
     if m == "PHES" and not calculate:
@@ -450,7 +458,7 @@ def _run_bound(out, r):
 
     m = r["module"]
     path = h.case_path(m, r["drawing"])
-    if h.digest(path) != r["drawing_sha256"] or config(m, r["calculate"]) != r["command"]:
+    if h.digest(path) != r["drawing_sha256"] or config(m, r["calculate"],r.get("ceeb_book","")) != r["command"]:
         raise ValueError("图纸或命令已改变")
     host = r["host"]
     tasks.same_host(host, m)
@@ -470,6 +478,10 @@ def _run_bound(out, r):
         import native_carbon
 
         native_carbon.calculate(out, r, save, Path(__file__).resolve())
+        if r.get("ceeb_book"):
+            if r.get("state")!="exported" or not r.get("export_verified"):
+                raise ValueError("住宅报告未完成")
+            return
         r["state"] = "dispatching"
     if m == "BPV":
         import native_pv as pv
@@ -600,6 +612,9 @@ def _run_bound(out, r):
                     if m == "SUN":
                         import sun_tables
                         sun_tables.confirm(path, r, evidence)
+                    if m == "SPON":
+                        import sponge_data
+                        sponge_data.confirm(r, evidence)
                     r.update(state="exported", report=evidence, export_verified=True, ended=time.time())
                     # Only release the modeless browser created by this task after a verified export.
                     if m == "BECH":
@@ -638,6 +653,14 @@ def read(run):
 def status(run, inspect_files=False):
     """Describe the original job. A late or unrelated document never upgrades its receipt."""
     rec = read(run)
+    if rec.get("module") == "SPON" and rec.get("export_verified"):
+        import sponge_data
+        try:
+            result = sponge_data.review(rec)
+            rec.update(sponge_sources_current=True, sponge_warnings=result["warnings"],
+                       sponge_echo=result["overview"], sponge_disagreements=result["disagreements"])
+        except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile, ET.ParseError):
+            rec["sponge_sources_current"] = False
     if rec.get("module") == "CEEB" and rec.get("export_verified") and rec.get("state") == "exported":
         import carbon_data
 
@@ -684,6 +707,7 @@ def start(
     sponge_overview=None,
     noise_area_m2=0,
     sun_overview=None,
+    ceeb_book="",
 ):
     import sponge_profile
     import sun_profile
@@ -710,7 +734,7 @@ def start(
     r = dict(
         module=m,
         drawing=str(path),
-        command=config(m, calculate),
+        command=config(m, calculate,ceeb_book),
         route=report_route(m, b.CAT[m]["actions"], calculate),
         calculate=calculate,
         export_despite_pv_warning=export_despite_pv_warning,
@@ -754,6 +778,11 @@ def start(
                 scope="试验功能，仅适配公共建筑快速计算。全新副本，补算负荷，沿用能耗可选项，不更改标准。核对两套原生结果后另发报告书。",
                 stages=["LJ_TPJS", "LJ_TPBG"],
             )
+            if ceeb_book:
+                from carbon_scope import REPORTS as books
+                r.update(ceeb_book=ceeb_book,menu_label=books[ceeb_book][1],route=r["route"][:1],
+                         scope="仅适配住宅四项全选的新副本。结果页内选择指定报告并核对原生数据，不生成参照值。",
+                         stages=["LJ_TPJS","计算设置","输出报告",books[ceeb_book][1]])
     if m == "SPON":
         r["sponge_overview"] = overview
         r["overview_fields"] = {k: t for k, (_, t) in sponge_profile.FIELDS.items()}

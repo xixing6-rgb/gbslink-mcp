@@ -18,14 +18,20 @@ from verify_package import ALLOWED, MAX_BYTES, MAX_INPUTS, MAX_ITEMS, SHA, ensur
 
 MODULE = re.compile("[A-Z]{3,6}")
 CHART_NAMES = {
+    "SPON": r"sponge_(?:rates|storage)\.(?:svg|png)|sponge_(?:indicators|facilities|areas)\.csv",
     "SEDU": r"noise(?:_sections|_facades)?\.(?:svg|png)|noise_(?:grid|buildings)\.csv|noise_points\.xml|noise_(?:day|night)\.bmp|noise_(?:model|line_day|line_night)\.wmf",
-    "CEEB": r"carbon\.(?:svg|png)|carbon_(?:comparison|breakdown|lighting)\.csv|carbon_(?:design|reference)\.(?:esr|nr)",
+    "CEEB": r"carbon(?:_(?:lifecycle|energy|renewable))\.(?:svg|png)|carbon\.(?:svg|png)|carbon_(?:comparison|breakdown|lighting|basis|lifecycle|energy|renewable)\.csv|carbon_(?:design|reference)\.(?:esr|nr)",
     "BECH": r"annual\.(?:svg|png)|(?:hourly|monthly)\.csv",
     "BPV": r"pv\.(?:svg|png)|pv_(?:hourly|monthly|word_months|word_years)\.csv",
     "VENT": r"wind_(?:speed|pressure|residuals|checks|delta|reference)(?:_limit_[0-9]{1,4})?\.(?:svg|png|csv)|section_[0-9]{10}[ASW]\.csv",
     "SUN": r"(?:sun_labels(?:_[0-9]{2})?|sun_hours|sun_shading)\.(?:svg|png)|(?:sun_(?:buildings|hours|shading|text)|labels|grid_[0-9]{2}|positions|counts)\.csv",
 }
 TITLES = {
+    "sponge_rates": "五项海绵指标与原表差异",
+    "sponge_storage": "分区调蓄与设施构成",
+    "sponge_indicators": "目标、正文与两表指标",
+    "sponge_facilities": "逐项设施及调蓄容积",
+    "sponge_areas": "分区面积、雨量与容积",
     "noise": "昼夜场地噪声复核图",
     "sun_hours": "逐栋日照时数与户数复核",
     "sun_shading": "遮挡关系对照",
@@ -45,6 +51,10 @@ TITLES = {
     "carbon_comparison": "设计与参照强度",
     "carbon_breakdown": "运行排放分项",
     "carbon_lighting": "照明逐月复核",
+    "carbon_basis":"住宅指标与复核提示",
+    "carbon_lifecycle":"全生命周期分项",
+    "carbon_renewable":"可再生能源供需",
+    "carbon_energy":"逐月负荷与电耗",
     "carbon_design": "设计建筑原生数据",
     "carbon_reference": "参照建筑原生数据",
     "annual": "全年冷热负荷",
@@ -242,6 +252,16 @@ class Collector:
         ensure(p.parent == root and p.suffix.lower() in (".xlsx", ".xls", ".docx"), "原生报告目录或格式异常")
         self.pin(p, data["report"]["sha256"])
         ensure(p.stat().st_size == data["report"]["bytes"], "原生报告大小不符")
+        if m == "SPON":
+            import sponge_data
+
+            try:
+                note = sponge_data.notice(sponge_data.review(data))
+            except (ValueError, TypeError, KeyError, OSError):
+                if "overview_sha256" in data or "sponge_echo" in data["report"]:
+                    raise
+                note = "旧专篇未能复核分区及指标，请以原文为准。"
+            data = dict(data, sponge_notice=note)
         if m == "SUN" and (
             any(k.startswith("sun_") for k in data) or data["report"].get("sun_word")
             or data["report"].get("sun_totals_checked") or (root / "sun-read.once").exists()
@@ -267,7 +287,11 @@ class Collector:
             verified = native_report.verify(p, "CEEB")
             ensure(not verified["carbon_totals"].get("review_reference"),
                    "碳排参照强度非正，不能作为有效降碳结果归档")
-            if data.get("calculate") and data.get("stages") == ["LJ_TPJS", "LJ_TPBG"]:
+            if data.get("ceeb_book") or (data.get("calculate") and verified.get("ceeb_book")):
+                import carbon_books
+                checked,_=carbon_books.source(run,data)
+                data=dict(data,home_notice=checked["description"]+"".join(checked["warnings"]))
+            if data.get("calculate") and (data.get("ceeb_book") or data.get("stages") == ["LJ_TPJS", "LJ_TPBG"]):
                 ensure(data["report"].get("carbon_totals_checked") is True, "碳排联合计算缺少复核记录")
                 carbon_data.confirm_report(path, data, verified)
                 for name, sha in data["carbon_sources"].items():
@@ -282,9 +306,13 @@ class Collector:
         note = "原生逐时表，已核对时序。" if excel else "原生报告任务，已核对正文。"
         if data["module"] == "SUN":
             note += data["sun_notice"]
+        if data["module"] == "SPON":
+            note += data["sponge_notice"]
         if data["module"] == "SEDU":
             import native_report
             note += native_report.verify(p, "SEDU").get("layout_warning", "")
+        if data.get("home_notice"):
+            note+=data["home_notice"]
         if data["module"] == "CEEB" and data["report"].get("native_conclusion") == "不满足":
             note += "斯维尔报告的运行碳排放结论为不满足，请保留原文说明。"
         self.start(
@@ -328,6 +356,8 @@ class Collector:
             note = "源文稿来自已核验的原生报告任务。"
             if m == "SUN":
                 note += orig["sun_notice"]
+            if m == "SPON":
+                note += orig["sponge_notice"]
             if m == "BPV" and orig.get("economics_warning"):
                 note += "原生软件提示经济效益极低，请保留原文警告。"
             if m == "CEEB" and orig["report"].get("native_conclusion") == "不满足":
@@ -496,6 +526,12 @@ class Collector:
                 run, m, "逐时负荷重绘", "逐时冷热负荷由源工作簿汇总。负荷积分不能直接当作用电量。", file
             )
             self.add(p, rec["sha256"], "逐时工作簿", root)
+        elif rec.get("module") == "SPON" and rec.get("state") == "sponge_checked":
+            import sponge_review
+
+            m = "SPON"
+            outputs = rec["outputs"]
+            sponge_review.collect(self, rec, run, file)
         elif rec.get("module") == "SUN" and rec.get("state") == "sun_checked":
             import sun_review
 
@@ -535,12 +571,18 @@ class Collector:
                     self.pin(folder / name) == hashlib.sha256(content).hexdigest()
                     for name, content in expected.items()
                 ), "碳排数据与复核图表回执不符")
-            note = (
-                f"降碳比例在原生 Word 中为 {current['word_percent']:.2f}%，按原始值复算为 "
-                f"{current['reduction_percent']:.2f}%。原报告结论为{current['native_conclusion']}。"
-                "已核对两套结果与分项。图表由 GBSLink 绘制。"
-            )
-            self.start(run, m, "运行碳排放复核", note, file)
+            if current.get("ceeb_book"):
+                import carbon_books
+                carbon_books.check_exports(self,folder,run,rec,current,pair,expected)
+                self.start(run,m,current["title"]+"复核",original["home_notice"],file)
+                self.entry.update(source_run=rid,word_sha256=current["word_sha256"])
+            else:
+                note = (
+                    f"降碳比例在原生 Word 中为 {current['word_percent']:.2f}%，按原始值复算为 "
+                    f"{current['reduction_percent']:.2f}%。原报告结论为{current['native_conclusion']}。"
+                    "已核对两套结果与分项。图表由 GBSLink 绘制。"
+                )
+                self.start(run, m, "运行碳排放复核", note, file)
         elif rec.get("hourly_verified") is True and "capacity_kwp" in rec:
             m = "BPV"
             outputs = rec["outputs"]
@@ -588,6 +630,7 @@ class Collector:
             self.add(p, entry["sha256"], chart_label(p), folder, chart=True)
 
     def collect(self, run):
+        from light_review import collect as collect_daylight
         from report_images import collect_images
         from report_tables import collect_tables
 
@@ -595,6 +638,7 @@ class Collector:
         studies = b.BASE / "studies" / run
         exports = b.BASE / "exports" / run
         records = [
+            (exports / "daylight.json", lambda rid, file: collect_daylight(self, rid, file)),
             (studies / "report.json", self.report),
             (studies / "artifacts.json", self.changed),
             (exports / "pdf.json", self.pdf),

@@ -96,6 +96,35 @@ def register(server):
         return sungrid.submit(model,latitude,execute)
 
     @server.tool()
+    @explain
+    def project_daylight(model:str,latitude:float=36,target_pct:float=2,preset:str="study",
+                         execute:bool=False,expected_sha256:str="")->dict:
+        """预检 models 下 GBSLink.daylight/1 工程 JSON。确认后传预览摘要及 execute=true。DALI 附带 Radiance 独立试算阴天室内采光和可选室外直晒。精度 preview、study、fine、deep 或 audit。无 CAD 或规范结论。"""
+        from light_study import submit
+        return submit(model,latitude,target_pct,preset,execute,expected_sha256)
+
+    @server.tool()
+    @explain
+    def project_daylight_status(job_id:str)->dict:
+        """查询工程采光试算阶段、完成数和分区结果。完成后重新读取原模型、室外参照、逐点通道与逐时交点标记。"""
+        from light_study import status
+        return status(job_id)
+
+    @server.tool()
+    @explain
+    def project_daylight_resume(job_id:str,execute:bool=False)->dict:
+        """仅对已中断的独立工程采光试算预检或新建任务。复核原始模型、求解器和完整方案摘要，重算未完成方案。"""
+        from light_study import resume
+        return resume(job_id,execute)
+
+    @server.tool()
+    @explain
+    def project_daylight_board(job_id:str,compare_with:str="")->dict:
+        """复读已完成独立试算，输出室内采光图、室外直晒图和逐点 CSV。可按另一任务号核验采样敏感性。用 export_id 打包。"""
+        from light_review import board
+        return board(job_id,compare_with)
+
+    @server.tool()
     def study_run(kind:str,values:list[float],model:str='court.stl',latitude:float=36,execute:bool=False)->dict:
         """自动预检、求解、校核、对照出图和打包。VENT 给两个西风速度及 STL；DALI 给两个内置小院挑檐深度；SUNGRID 给空数组和工程 JSON。独立后端，非原生报告。"""
         return flows.study(kind,values,model,latitude,execute)
@@ -191,6 +220,14 @@ def register(server):
 
     @server.tool()
     @explain
+    def native_case_copy(module:str,drawing:str,case_id:str,companions:list[str]|None=None,
+                         preserve_name:bool=False,execute:bool=False,expected_plan_sha256:str="")->dict:
+        """从 cases/模块 内 DWG 新建无旧结果的独立工作目录。case_id 取短英文代号。companions 可点名同目录输入数据。默认改用新图名，可指定 preserve_name。先预览，再带 plan_sha256 确认。将返回的 drawing 传给 native_prepare。"""
+        from native_case import freeze
+        return freeze(module,drawing,case_id,companions,preserve_name,execute,expected_plan_sha256)
+
+    @server.tool()
+    @explain
     def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False,
                        after_report:str="",after_artifact:str="")->dict:
         """在空白会话打开目标副本，或用同模块已结束的 after_report 报告号或 after_artifact 命令扫描号加开新标签。上图须仍在同宿主活跃且空闲，新图须异名、不同目录，保留旧标签。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
@@ -235,6 +272,13 @@ def register(server):
 
     @server.tool()
     @explain
+    def native_sponge_analysis(report_run:str,export_csv:bool=False,export_board:bool=False)->dict:
+        """逐项核对 SPON 海绵专篇正文、分区容积、设施和五项指标，分列汇总表与计算表，保留数值冲突。可导出 3 份 CSV 和 2 张 SVG/PNG。只读已生成报告，不重算或判定达标。"""
+        from sponge_review import analysis
+        return analysis(report_run,export_csv,export_board)
+
+    @server.tool()
+    @explain
     def native_sun_analysis(report_run:str,export_csv:bool=False,export_board:bool=False,
                             include_table_details:bool=False)->dict:
         """用 SUN 本机三次选表回执复核 Word 和 CAD 既有日照数据，不重算。可导出分栋、时数、遮挡关系 CSV 和两张展板。include_table_details 另附图内三表的文字与句柄，含工程名。原表比例和复算值分列。"""
@@ -253,7 +297,7 @@ def register(server):
     @explain
     def native_carbon_analysis(report_run:str,export_csv:bool=False,export_board:bool=False,
                                include_native_data:bool=False)->dict:
-        """复核 CEEB 公共建筑快速计算的 Word 和设计、参照两套 ESR 与 NR。需本机联合计算回执。可导出三份 CSV、展板 SVG 和 PNG。include_native_data 另附四份原始文件，可能含工程信息。保留降幅差异和原生不满足结论，不启动 CAD。"""
+        """复核 CEEB 的 Word、ESR 与 NR。需本机联合计算回执。公建用设计与参照双组数据，住宅支持全生命周期、可再生能源或能耗单份报告。导出 CSV、展板 SVG 和 PNG。include_native_data 另附两份或四份原始文件，可能含工程信息。不启动 CAD。"""
         from carbon_report import analysis
         return analysis(report_run,export_csv,export_board,include_native_data)
 
@@ -276,10 +320,10 @@ def register(server):
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
                       report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False,
                       sponge_overview:dict[str,str]|None=None,noise_area_m2:int=0,
-                      sun_overview:dict[str,str]|None=None)->dict:
-        """异步请求原生报告。预览 route 核对菜单。SUN 仅支持图内三张既有日照统计表，按图名填写项目，sun_overview 可另外核对工程名和补填地址，不做新计算。SEDU 联合计算需指定 noise_area_m2 核对原图计算范围（将窗口显示的万㎡换算为整百㎡），仅支持 20 米平面精算样例。CEEB 的 Word 用 LJ_TPBG，calculate=true 仅限无旧结果的公共建筑快速计算副本，补算负荷并沿用能耗可选项。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
+                      sun_overview:dict[str,str]|None=None,ceeb_book:str="")->dict:
+        """异步请求原生报告。预览 route 核对菜单。SUN 仅支持图内三张既有日照统计表，按图名填写项目，sun_overview 可另外核对工程名和补填地址，不做新计算。SEDU 联合计算需指定 noise_area_m2 核对原图计算范围（将窗口显示的万㎡换算为整百㎡），仅支持 20 米平面精算样例。CEEB 新计算要求全新副本。默认公共建筑快速计算后用 LJ_TPBG，住宅请显式传 calculate=true 和 ceeb_book 选择 lifecycle、renewable 或 energy，保留原标准和全部四项。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
         import native_report as reports
-        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview,noise_area_m2,sun_overview)
+        return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview,noise_area_m2,sun_overview,ceeb_book)
 
     @server.tool()
     @explain
