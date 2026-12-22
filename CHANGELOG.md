@@ -14,6 +14,7 @@
 
 - 从原生 Word 报告导出并核验 5 份 PDF，模块为 BECS、BESI、ITES、PHES、TERA。
 - 核验了 BECS 的 5 张 WMF 平面图、ITES 的 BMP、DB 和 YYFX、TERA 的 BMP、SUN 的 CSV、VENT 的 DAT/TXT，以及各模块测试 DWG。
+- 对 SUN、DALI、VENT、BPV、BECS、BESI、BECH、CEEB、ITES、TERA、PHES、SEDU、SPON 逐项运行成果扫描预览，13 个模块均返回可识别且通过格式核验的样例文件。扫描不等同于已完成各模块原生计算，网络版登录模块仍按下方状态记录。
 - Excel/XLSX 的扫描和校验已经接入 MCP。当前本机案例没有形成可确认的原生 XLSX 文件，因此未把 Excel 记为实机成功成果，也没有生成虚假的 Excel 文件。
 - BPV、SPON 仍停在网络版登录状态。它们的现有 DWG 可以做格式核验，原生计算和报告没有计入成功。
 
