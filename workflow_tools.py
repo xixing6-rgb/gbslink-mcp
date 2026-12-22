@@ -9,16 +9,17 @@ def register(server):
     @explain
     def native_history(module:str="",drawing:str="",kind:str="all",view:str="all",
                        limit:int=20,offset:int=0,related:str="")->dict:
-        """只读找回本机任务号。kind 可选 report、parameters、artifact、pdf、images、cad、chart、workflow、delivery 或 all。view 可选 attention、active、candidate 或 all。drawing 需指定模块，按副本路径及可用摘要筛选。related 查来源和派生成果。candidate 需另经 native_delivery 预览核实。"""
+        """只读找回本机任务号。kind 可选 report、parameters、artifact、pdf、images、tables、cad、chart、workflow、delivery 或 all。view 可选 attention、active、candidate 或 all。drawing 需指定模块，按副本路径及可用摘要筛选。related 查来源和派生成果。candidate 需另经 native_delivery 预览核实。"""
         import native_history as history
         return history.search(module,drawing,kind,view,limit,offset,related)
 
     @server.tool()
     @explain
-    def native_delivery(runs:list[str],title:str="本机成果核对",execute:bool=False,expected_plan_sha256:str="")->dict:
-        """按本机回执生成离线 HTML、相对路径清单与 ZIP。传 1 至 32 个报告、PDF、候选成果 run、CAD 导出 job_id 或制图 export_id。默认预览。执行时可传预览的 plan_sha256 核对选择。不会启动 CAD 或上传文件。"""
+    def native_delivery(runs:list[str],title:str="本机成果核对",execute:bool=False,expected_plan_sha256:str="",
+                        include_table_text:bool=False)->dict:
+        """按本机回执生成离线 HTML、清单与 ZIP。传 1 至 32 个报告、PDF、候选成果 run、CAD 导出 job_id 或图表 export_id。include_table_text=true 会在首页显示选中的 Word 表格原文。默认预览。执行可带 expected_plan_sha256 核对选择。不启动 CAD 或上传文件。"""
         from delivery import create
-        return create(runs,title,execute,expected_plan_sha256)
+        return create(runs,title,execute,expected_plan_sha256,include_table_text)
 
     @server.tool()
     @explain
@@ -177,6 +178,14 @@ def register(server):
         """预览或按原字节提取已核验 Word 正文内嵌 PNG、JPEG、BMP。run 是原生文稿或 WPS 转换任务号。可按序号或短边像素过滤。报告原图可用 export_id 一同交付。"""
         from report_images import export
         return export(run,numbers,min_side_px,expected_word_sha256,execute)
+
+    @server.tool()
+    @explain
+    def native_report_tables(run:str,numbers:list[int]|None=None,layout:str="cells",
+                             expected_word_sha256:str="",preview_rows:int=0,execute:bool=False)->dict:
+        """核对原生报告或 WPS 转换任务的 Word 正文表格。默认只返回表号和统计。指定 1 至 5 张表并设 preview_rows=1 至 5 可查看文字。execute=true 导出 CSV，cells 保留单元格和合并坐标，grid 每表一份。用 export_id 归档。"""
+        from report_tables import export
+        return export(run,numbers,layout,expected_word_sha256,preview_rows,execute)
 
     @server.tool()
     @explain

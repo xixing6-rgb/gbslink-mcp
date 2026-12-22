@@ -78,15 +78,21 @@ def links(entry):
     return '<div class="links">' + "".join(inside) + "</div>"
 
 
-def render(data):
+def render(data, inline_tables=None):
+    css = CSS
+    if inline_tables:
+        from table_view import CSS as TABLE_CSS
+        css += TABLE_CSS
     stats = summary(data["entries"])
     title = escape(data["title"])
-    groups = {"docs": ("报告与转换件", []), "plots": ("数据重绘与源表", []),
+    groups = {"docs": ("报告与转换件", []), "tables": ("报告正文表格", []), "plots": ("数据重绘与源表", []),
               "pictures": ("报告正文原图", []), "files": ("图纸与候选文件", [])}
     for entry in data["entries"]:
         name = entry["category"]
         if name == "报告原图":
             bucket = "pictures"
+        elif name == "报告表格":
+            bucket = "tables"
         elif name in ("原生报告", "WPS 转换"):
             bucket = "docs"
         else:
@@ -102,10 +108,15 @@ def render(data):
         if anchor == "pictures":
             count = sum(len(e["files"]) for e in entries)
             parts.append(f"<p>共 {count} 张。展开模块后，点图查看原尺寸。序号按正文图片首次引用排列，可能含标识和示意图。</p>")
+        if anchor == "tables":
+            count = sum(e["table_count"] for e in entries)
+            parts.append(f"<p>共选取 {count} 张表。CSV 由 Word 正文转出，表号按出现顺序排列。单元格明细按原始行列记录，纵向续格不应重复计入合计。</p>")
         if anchor == "docs":
             parts.append(
                 "<table><thead><tr><th>模块与任务</th><th>文稿来源</th><th>打开文件</th></tr></thead><tbody>"
             )
+        elif anchor == "tables" and inline_tables:
+            parts.append('<div class="reading">')
         else:
             parts.append('<div class="cards">')
         for entry in entries:
@@ -114,6 +125,13 @@ def render(data):
             desc = escape(entry["detail"])
             if anchor == "docs":
                 parts.append(f"<tr><td>{badge}{rid}</td><td><p>{desc}</p></td><td>{links(entry)}</td></tr>")
+                continue
+            if anchor == "tables" and inline_tables:
+                content = inline_tables[entry["id"]]
+                parts.append(
+                    f'<details><summary>{badge}{entry["table_count"]} 张表{rid}</summary>'
+                    f'<p>{desc}</p>{links(entry)}{content}</details>'
+                )
                 continue
             images = [f for f in entry["files"] if f.get("image_format") in ("PNG", "JPEG", "BMP")]
             preview = ""
@@ -148,7 +166,7 @@ def render(data):
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>{title} · GBSLink</title><style>{CSS}</style></head><body><main>
+<title>{title} · GBSLink</title><style>{css}</style></head><body><main>
 <header><b>GBSLINK　 /　 LOCAL</b><span>斯维尔绿建　·　本机成果核对</span></header>
 <h1>{title}</h1><p class="intro">本目录按任务号整理。文件摘要与格式已核对。不同任务可能来自不同图纸、地点和工况，须分别复核。图表保留源数据的单位及统计范围。</p>
 <div class="metrics">{metrics}</div><nav>{"".join(nav)}</nav>{"".join(sections)}

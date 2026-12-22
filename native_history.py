@@ -23,6 +23,7 @@ _LAYOUT = {
     "exports": {
         "pdf.json": "pdf",
         "images.json": "images",
+        "tables.json": "tables",
         "summary.json": "chart",
         "result.json": "chart",
         "delivery.json": "delivery",
@@ -218,6 +219,8 @@ def _candidate(kind, rec, state, subtype):
         )
     if kind == "images":
         return state == "exported" and bool(rec.get("images"))
+    if kind == "tables":
+        return state == "exported" and bool(rec.get("files")) and bool(rec.get("tables"))
     if kind == "artifact":
         return state == "files_captured" and bool(rec.get("changed"))
     if kind == "cad":
@@ -285,6 +288,12 @@ def _load(reader, rid, kind, path):
         _guard(rec["export_id"] == rid)
         source = rec["source_run"]
         subtype = "word_media"
+    elif kind == "tables":
+        _guard(rec["export_id"] == rid and rec["format"] == "GBSLink.word-table/1")
+        _guard(rec["layout"] in ("cells", "grid") and _HASH.fullmatch(rec["word_sha256"]))
+        source = rec["source_run"]
+        _guard(bool(source))
+        subtype = "word_" + rec["layout"]
     elif kind == "pdf":
         late = path.with_name("pdf-recheck.json")
         if late.exists():
@@ -354,6 +363,7 @@ def _binding(index, rid, visited=()):
         parent = index[source][0]
         allowed = {
             "images": {"report", "pdf"},
+            "tables": {"report", "pdf"},
             "pdf": {"report"},
             "chart": {"parameters"} if row["subtype"] == "wind" else {"report"},
         }

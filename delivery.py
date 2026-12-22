@@ -154,14 +154,15 @@ def check(run="", expected_sha256="", received_zip=""):
         )
 
 
-def create(runs, title="本机成果核对", execute=False, expected_plan_sha256=""):
+def create(runs, title="本机成果核对", execute=False, expected_plan_sha256="", include_table_text=False):
     title = h.clean(title)
     ensure(
         len(title) <= 58 and not re.search(r"(?:[a-zA-Z]:[\\/]|[\\/]{2}|1[3-9][0-9]{9})", title),
         "标题请控制在 58 字内，勿填写路径、账号或电话",
     )
     ensure(not expected_plan_sha256 or SHA.fullmatch(expected_plan_sha256), "预览摘要应为 64 位小写 SHA-256")
-    gathered = collect(runs)
+    ensure(type(include_table_text) is bool, "include_table_text 需为布尔值")
+    gathered = collect(runs, include_table_text=include_table_text)
     plan = dict(
         format=RELEASE,
         title=title,
@@ -169,6 +170,9 @@ def create(runs, title="本机成果核对", execute=False, expected_plan_sha256
         simulation_verified=False,
         scope="仅归档所选成果。不同图纸、项目和工况需分别复核。原件内可能含工程信息。",
     )
+    if include_table_text:
+        ensure(gathered.inline_tables, "展示表格原文需要选取 native_report_tables 的导出编号")
+        plan["include_table_text"] = True
     files = files_for(plan)
     counts = view.summary(plan["entries"])
     raw = encode(plan)
@@ -193,7 +197,9 @@ def create(runs, title="本机成果核对", execute=False, expected_plan_sha256
                 )
                 for e in plan["entries"]
             ],
-            note="尚未生成成果包。按相同顺序提交，execute=true 并带上 expected_plan_sha256 可核对选择。原件可能包含工程信息，默认仅在本机保存。",
+            include_table_text=include_table_text,
+            note=("离线首页会显示选中的表格原文，可能含项目资料。" if include_table_text else "") +
+                 "尚未生成成果包。按相同顺序提交，execute=true 并带上 expected_plan_sha256 可核对选择。原件可能包含工程信息，默认仅在本机保存。",
         )
     root = b.BASE / "exports"
     ensure(root.resolve() == root, "归档路径异常")
@@ -225,7 +231,9 @@ def create(runs, title="本机成果核对", execute=False, expected_plan_sha256
             ensure(sums[key] == files[key]["sha256"], "复制过程中源文件有变动")
         (base / "manifest.json").write_bytes(raw)
         sums["manifest.json"] = digest
-        (base / "index.html").write_bytes(view.render(plan).encode("utf8"))
+        page = view.render(plan, gathered.inline_tables).encode("utf8")
+        ensure(len(page) <= PAGE_LIMIT, "离线目录过大，请分批导出")
+        (base / "index.html").write_bytes(page)
         sums["index.html"] = h.digest(base / "index.html")
         (base / "SHA256SUMS.txt").write_bytes(checksums(sums))
         archive = tmp / ARCHIVE

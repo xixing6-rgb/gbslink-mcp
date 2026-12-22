@@ -117,11 +117,13 @@ class Item:
 
 
 class Collector:
-    def __init__(self):
+    def __init__(self, *, include_table_text=False):
         self.items = []
         self.entries = []
         self.bytes = 0
         self.pins = {}
+        self.inline_tables = {} if include_table_text else None
+        self.table_budget = 5_000_000
 
     def pin(self, path, expected=None):
         safe_file(path, b.BASE)
@@ -447,6 +449,7 @@ class Collector:
 
     def collect(self, run):
         from report_images import collect_images
+        from report_tables import collect_tables
 
         b.valid(run)
         studies = b.BASE / "studies" / run
@@ -456,6 +459,7 @@ class Collector:
             (studies / "artifacts.json", self.changed),
             (exports / "pdf.json", self.pdf),
             (exports / "images.json", lambda rid, file: collect_images(self, rid, file)),
+            (exports / "tables.json", lambda rid, file: collect_tables(self, rid, file)),
             (exports / "summary.json", self.chart),
             (exports / "result.json", self.chart),
             (b.BUS / (run + ".json"), self.cad),
@@ -469,10 +473,10 @@ class Collector:
         ensure(self.entry["files"], "没有可归档文件")
 
 
-def collect(runs):
+def collect(runs, *, include_table_text=False):
     ensure(isinstance(runs, list) and 1 <= len(runs) <= MAX_INPUTS, "每次可选择 1 至 32 个本地任务号")
     ensure(all(isinstance(v, str) for v in runs) and len(set(runs)) == len(runs), "任务号无效或重复")
-    result = Collector()
+    result = Collector(include_table_text=include_table_text)
     for i, run in enumerate(runs, 1):
         try:
             result.collect(run)

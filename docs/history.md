@@ -1,6 +1,6 @@
 # 找回原生任务与核对报告
 
-GBSLink 0.11.1 · Windows x64 · 2026-12-22
+GBSLink 0.12.0 · Windows x64 · 2026-12-22
 
 客户端断开或换了对话时，先找原任务。查询过程不会启动 CAD、打开 Office、保存图纸或重新计算。任务存在当前安装目录中。换了安装目录时，请在原安装的客户端连接中查看和归档历史。只复制一份 JSON 到新目录会丢失绑定关系。
 
@@ -17,11 +17,11 @@ GBSLink 0.11.1 · Windows x64 · 2026-12-22
 | `module` | 省略时列出各模块及打包记录。打包记录可能包含多个模块，仅在省略模块筛选时列出 |
 | `drawing` | 需同时提供模块及现存的工作图。优先核对路径和记录里的 SHA-256。只有路径的回执会明确标记 `path_only` |
 | `view` | `all` 为全部，`active` 查仍在处理的任务，`attention` 查阻塞、中断或需复核的任务，`candidate` 查可尝试交付预览的编号 |
-| `kind` | `report` 报告、`parameters` 参数、`artifact` 文件扫描、`pdf` 转换、`images` 原图、`cad` CAD 命令、`chart` 图表、`workflow` 原生工作流、`delivery` 已打包记录、`all` 全部 |
+| `kind` | `report` 报告、`parameters` 参数、`artifact` 文件扫描、`pdf` 转换、`images` 原图、`tables` 正文表格、`cad` CAD 命令、`chart` 图表、`workflow` 原生工作流、`delivery` 已打包记录、`all` 全部 |
 | `limit` 和 `offset` | 每页最多 32 条，默认 20 条。下一页传回 `next_offset`，为空即结束。按回执修改时间倒序，有任务更新时应刷新第一页 |
 | `related` | 传入任一已找到的编号。沿明确的来源编号找上游记录和同源导出物。没有明确来源的任务不会按时间或文件名自动合并 |
 
-例如，从一份 BPV 文稿追溯对应的 WPS 转换、文稿插图及发电图表。
+例如，从一份 BPV 文稿追溯对应的 WPS 转换、文稿插图、[正文表格](report-tables.md)及发电图表。
 
 ```json
 {"module":"BPV","related":"替换为报告或相应导出编号","view":"candidate"}

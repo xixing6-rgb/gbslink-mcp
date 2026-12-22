@@ -10,14 +10,12 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from defusedxml import ElementTree as ET
-
 import artifact_tools as artifacts
 import bridge as b
 import handoff as h
 import native_excel
-import native_report
 from delivery_sources import Collector, safe_file
+from report_source import word_source, xml_part
 from verify_package import SHA, ensure
 
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -29,24 +27,17 @@ MAX_PICTURES = 512
 MAX_PIXELS = 180_000_000
 
 
-def _xml(package, name, limit):
-    ensure(
-        name in package.namelist() and package.getinfo(name).file_size <= limit, "缺少正文或引用表，或过大"
-    )
-    return ET.fromstring(package.read(name), forbid_dtd=True)
-
-
 def _references(package):
     """Follow explicit DrawingML and VML references. Never fetch external resources."""
     refs = {}
     ignored = Counter()
-    for item in _xml(package, "word/_rels/document.xml.rels", 4_000_000):
+    for item in xml_part(package, "word/_rels/document.xml.rels", 4_000_000):
         key = item.get("Id")
         ensure(key and key not in refs, "文稿关系编号无效或重复")
         refs[key] = item
     parts = {}
     names = set(package.namelist())
-    body = _xml(package, "word/document.xml", 48_000_000)
+    body = xml_part(package, "word/document.xml", 48_000_000)
     occurrences = 0
     for element in body.iter():
         if element.tag not in (DRAWING, VML):
@@ -71,26 +62,6 @@ def _references(package):
         parts[name] = parts.get(name, 0) + 1
         ensure(len(parts) <= MAX_PICTURES and occurrences <= 4096, "文稿引用图片过多")
     return parts, ignored
-
-
-def _source(run, pins):
-    """Allow only a native report receipt or its verified WPS conversion receipt."""
-    b.valid(run)
-    native = b.BASE / "studies" / run / "report.json"
-    pdf = b.BASE / "exports" / run / "pdf.json"
-    ensure(native.is_file() != pdf.is_file(), "需要唯一的原生报告或 WPS 转换任务号")
-    if native.is_file():
-        record = pins.original(run)
-        path = Path(record["report"]["path"])
-        origin = "report"
-    else:
-        pins.pdf(run, pdf)
-        record = pins.read(pdf)
-        origin = "report" if record.get("report_run") else "existing"
-        path = Path(record["source"])
-    ensure(path.suffix.lower() == ".docx", "只处理已核验的 Word 正文")
-    native_report.verify(path, record["module"])
-    return record["module"], origin, path, h.case_path(record["module"], record["drawing"])
 
 
 def _pv_illustrations(dwg, sums, pins):
@@ -122,7 +93,7 @@ def inspect(run, numbers=None, min_side_px=0, expected_word_sha256=""):
             "图片序号必须是非空且不重复的正整数列表",
         )
     pins = Collector()
-    module, origin, docx, dwg = _source(run, pins)
+    module, origin, docx, dwg = word_source(run, pins)
     digest = pins.pins[docx]
     if expected_word_sha256:
         ensure(SHA.fullmatch(expected_word_sha256) and expected_word_sha256 == digest, "源文稿与指定摘要不符")
