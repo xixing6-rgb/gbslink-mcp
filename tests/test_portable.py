@@ -7,7 +7,7 @@ with tempfile.TemporaryDirectory() as tmp:
  g=root/'app'
  g.mkdir(parents=True)
  (g/'native').mkdir()
- for f in ('paths.py','catalog.py','bridge.py'):
+ for f in ('paths.py','suite_profiles.py','catalog.py','bridge.py'):
   shutil.copy2(base/f,g/f)
  suite=root/'自选目录'/'2025Serial'
  env=dict(os.environ,GBSLINK_SUITE=str(suite),PYTHONUTF8='1')

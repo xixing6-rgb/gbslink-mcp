@@ -6,10 +6,17 @@ import re
 from functools import wraps
 
 from mcp.server.mcpserver.exceptions import ToolError
+from suite_profiles import REPORTS, report_menu_error, report_route
 
 # Never relay arbitrary ValueError text. XML errors, paths, prompts and project
 # metadata can all be local to the caller. Only reviewed static messages pass.
-_PUBLIC = frozenset(
+_MENU_ERRORS = frozenset(
+    report_menu_error(module, step)
+    for module in REPORTS
+    for calculate in (True, False)
+    for step in report_route(module, {}, calculate)
+)
+_PUBLIC = _MENU_ERRORS | frozenset(
     {
         "需要有效的 32 位任务或会话编号",
         "任务不存在或目录异常",

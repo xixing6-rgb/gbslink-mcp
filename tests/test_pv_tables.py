@@ -200,4 +200,7 @@ class ProbeEvidence(unittest.TestCase):
             rt.busy_probe("CEEB", Path("Local.dwg"), row)
         self.assertEqual(row["state"], "busy")
         self.assertEqual(row["cad_stage"], status["stage"])
+        self.assertEqual(row["cad_stage_source"], "LASTPROMPT")
+        self.assertFalse(row["cad_prompt_verified"])
+        self.assertIn("插入点", row["next_step"])
         self.assertNotIn("0.00", row["next_step"])

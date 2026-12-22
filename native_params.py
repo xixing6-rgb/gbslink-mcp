@@ -479,7 +479,7 @@ for mod,(fields,captions) in PROFILES.items():
 
 def capabilities(module):
     """Describe the installed menu and adapter contract, not this machine's simulation status."""
-    from suite_profiles import REPORTS
+    from suite_profiles import REPORTS, report_route
     from sponge_profile import FIELDS as SPONGE_FIELDS
     m = b.module(module)
     actions = b.CAT[m]["actions"]
@@ -495,14 +495,17 @@ def capabilities(module):
                             writable=[k for k, (_, cls) in fields.items() if cls == "Edit"],
                             read_only=[k for k, (_, cls) in fields.items() if cls != "Edit"],
                             limits=LIMITS[name], region_mm=name == SUN))
-    calculate = {"BECH": "LJ_QNFH", "ITES": "LJ_V_ZRSW", "PHES": "LJ_P_NHFX","BPV":"LJ_RZ_GFFD"}.get(m)
+    report_menu = report_route(m, actions)[0]
+    calculation = report_route(m, actions, True)
     formats = ["excel","word"] if m == "BECH" else ["word"]
     # Only mark combinations with verified real reports, never just a matching menu.
     sampled = m in ("BECH", "PHES", "SPON", "BPV", "TERA", "BECS", "BESI", "ITES")
     return dict(parameters=dialogs, expected_required_for=["apply", "roundtrip", "submit"],
-                report=dict(command=REPORTS[m], menu_detected=REPORTS[m] in actions,
-                            calculate_command=calculate, calculate_required=m == "PHES",
-                            calculate_menu_detected=bool(calculate and calculate in actions),
+                report=dict(command=REPORTS[m], menu_detected=report_menu["matched"],
+                            menu=report_menu, calculation_route=calculation,
+                            calculate_command=calculation[0]["command"] if calculation else None,
+                            calculate_required=m == "PHES",
+                            calculate_menu_detected=bool(calculation) and all(x["matched"] for x in calculation),
                             calculate_experimental=m=="BPV",
                             requires_weather_site_for_calculation=m=="BPV",
                             continuous_bpv_sample=m=="BPV",

@@ -118,7 +118,7 @@ class PvTests(unittest.TestCase):
     def test_empty_case_and_site_required(self):
         p = self.dwg.with_name("fresh.dwg")
         p.write_bytes(b"fresh")
-        actions = {cmd: cmd for cmd in (pv.PV, pv.ECON, "LJ_RZ_GFBG")}
+        actions = {pv.PV: "光伏发电", pv.ECON: "经济效益", "LJ_RZ_GFBG": "光伏报告"}
         with patch.dict(b.CAT, BPV={"actions": actions, "installed": True}):
             with self.assertRaisesRegex(ValueError, "地点"):
                 reports.start("BPV", str(p), calculate=True)

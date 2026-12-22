@@ -14,7 +14,7 @@ import cad_binding
 import native_tasks as tasks
 import native_excel as excel
 import report_progress as progress
-from suite_profiles import REPORTS
+from suite_profiles import REPORTS, report_menu_error, report_route
 
 b, h = n.b, n.h
 MARKERS = {
@@ -209,6 +209,8 @@ def step(m, path, seen, record=None):
     w, title = form(m, path)
     if not w or (w, title) in seen:
         return
+    if m == "CEEB" and title == "选择模版":
+        raise ValueError("碳排放报告书遇到模版选择。已保留窗口，没有确认专篇或发送插入点。")
 
     def control(i, kind):
         c = g.GetDlgItem(w, i)
@@ -318,8 +320,6 @@ def step(m, path, seen, record=None):
     elif m == "BESI" and title == "能耗报告":
         button(230, "能耗计算书(&N)", True)
         caption = "确 定 (&O)"
-    elif m == "CEEB" and title == "选择模版":
-        choose(1014, "碳排放计算专篇")
     elif m == "PHES" and title == "能耗结果":
         ident, caption = 382, "报告书"
     elif m == "PHES" and title == "选择报告书":
@@ -398,20 +398,16 @@ def finish_sponge(path, prior, record):
 def config(m, calculate):
     if m not in REPORTS:
         raise ValueError("模块错误")
-    if calculate and m not in ("ITES", "PHES", "BECH", "BPV"):
+    route = report_route(m, b.CAT[m]["actions"], calculate)
+    if calculate and not route:
         raise ValueError("仅 ITES、PHES、BECH、BPV 有联合计算入口")
-    if calculate and m == "BPV" and not {"LJ_RZ_GFFD", "LJ_RZ_JJXY"}.issubset(b.CAT[m]["actions"]):
-        raise ValueError("当前菜单缺少光伏发电或经济效益入口")
     if m == "PHES" and not calculate:
         raise ValueError("PHES 需显式允许随报告计算负荷和能耗")
-    cmd = (
-        {"PHES": "LJ_P_NHFX", "ITES": "LJ_V_ZRSW", "BECH": "LJ_QNFH"}.get(m, REPORTS[m])
-        if calculate
-        else REPORTS[m]
-    )
-    if cmd not in b.CAT[m]["actions"]:
-        raise ValueError("当前版本没有该菜单")
-    return cmd
+    for item in route:
+        if not item["matched"]:
+            raise ValueError(report_menu_error(m, item))
+    # The preliminary BPV stages have their own checked dispatchers.
+    return route[-1]["command"]
 
 
 def document_files(folder, fmt):
@@ -630,6 +626,7 @@ def start(
         module=m,
         drawing=str(path),
         command=config(m, calculate),
+        route=report_route(m, b.CAT[m]["actions"], calculate),
         calculate=calculate,
         export_despite_pv_warning=export_despite_pv_warning,
         format=fmt,
@@ -639,6 +636,11 @@ def start(
         weather_site=h.clean(weather_site) if weather_site else "",
         timeout_s=5400 if m == "BECH" and fmt == "excel" else (1200 if calculate else 480),
     )
+    if m == "CEEB":
+        r.update(
+            scope="碳排放报告书。使用当前副本已有结果，不触发专篇插图，不代选计算标准。",
+            menu_label="报告书",
+        )
     if m == "SPON":
         r["sponge_overview"] = overview
         r["overview_fields"] = {k: t for k, (_, t) in sponge_profile.FIELDS.items()}

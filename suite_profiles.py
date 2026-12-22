@@ -6,10 +6,43 @@ SETTINGS={
 }
 REPORTS={
     'SUN':'LJ_RZ_RZBG','DALI':'LJ_CG_CGBG','VENT':'LJ_V_SWBG',
-    'BECS':'LJ_JNBG','BESI':'LJ_BSBG','PHES':'LJ_BSBB','BECH':'LJ_FHLL',
-    'CEEB':'LJ_BSBB','ITES':'LJ_V_DBBG','TERA':'LJ_RD_RDBG','SEDU':'LJ_ZS_ZSBG',
+    'BECS':'LJ_JNBG','BESI':'LJ_BSBG','PHES':'LJ_P_NHFX','BECH':'LJ_FHLL',
+    'CEEB':'LJ_TPBG','ITES':'LJ_V_DBBG','TERA':'LJ_RD_RDBG','SEDU':'LJ_ZS_ZSBG',
     'BPV':'LJ_RZ_GFBG','SPON':'LJ_SC_HMZP',
 }
+
+# A label is scoped to its OEM menu. The same LJ_BSBB name, for example,
+# opens a drawing template in CEEB and a different output in BESI.
+REPORT_LABELS = {
+    "SUN": "日照报告", "DALI": "采光报告", "VENT": "室外报告",
+    "BECS": "节能报告", "BESI": "能耗报告", "PHES": "能耗计算", "BECH": "负荷浏览",
+    "CEEB": "报告书", "ITES": "室温报告", "TERA": "热环报告", "SEDU": "噪声报告",
+    "BPV": "光伏报告", "SPON": "海绵专篇",
+}
+CALCULATION_ROUTES = {
+    "PHES": (("LJ_P_NHFX", "能耗计算"),),
+    "ITES": (("LJ_V_ZRSW", "自然室温"),),
+    "BECH": (("LJ_QNFH", "全年负荷"),),
+    "BPV": (("LJ_RZ_GFFD", "光伏发电"), ("LJ_RZ_JJXY", "经济效益"), ("LJ_RZ_GFBG", "光伏报告")),
+}
+
+
+def report_route(module, actions, calculate=False):
+    """Return only prescribed IDs and labels, even for a changed local menu."""
+    pairs = (CALCULATION_ROUTES.get(module, ()) if calculate
+             else ((REPORTS[module], REPORT_LABELS[module]),))
+    return [
+        {"command": code, "label": label, "present": code in actions,
+         "matched": "".join(actions.get(code, "").split()) == label}
+        for code, label in pairs
+    ]
+
+
+def report_menu_error(module, step):
+    hint = "不会改用碳排专篇 LJ_BSBB 代替 Word 报告。" if module == "CEEB" else ""
+    return f"{module} 缺少 {step['command']} 或菜单名称与「{step['label']}」不一致。{hint}"
+
+
 TITLES={m+'/工程设置':'工程设置' for m in SETTINGS}
 TITLES['SEDU/工程设置']='工程信息设置'
 PROFILES={}

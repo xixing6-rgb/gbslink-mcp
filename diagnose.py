@@ -61,6 +61,8 @@ def inspect(module="", drawing=""):
                 menu_count=len(b.CAT[m]["actions"]),
                 parameter_menus=[p["dialog"] for p in cfg["parameters"] if p["menu_detected"]],
                 report_menu=cfg["report"]["menu_detected"],
+                report_route=cfg["report"]["menu"],
+                calculation_route=cfg["report"]["calculation_route"],
             )
         )
     dll = b.BASE / "native/GBSLink.dll"
@@ -95,6 +97,10 @@ def main():
     )
     for row in result["modules"]:
         print(f"{row['module']:5} {row['state']:24}  {row['name']}   菜单 {row['menu_count']}")
+        if row["installed"]:
+            for item in [row["report_route"], *row["calculation_route"]]:
+                if not item["matched"]:
+                    print("      报告入口待复核", item["command"], item["label"])
         if row["state"] not in ("not_running", "not_installed"):
             print("      " + row["next_step"])
     missing = [d["package"] for d in result["dependencies"] if not d["matches"]]

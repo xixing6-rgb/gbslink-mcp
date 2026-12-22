@@ -91,4 +91,4 @@
 - 实测一份副本启用了 `ignore_missing_shx=true`，只对当前打开操作忽略缺失字库，保留“始终执行我的当前选择”为未选中。缺字会影响出图，正式项目请补齐字体。
 - BPV 原生导出两份图纸。DWG 由中望重读，DXF 由 ezdxf 独立读回，模型空间均为 485 个实体。DXF 的 `cad_reopened=false`，未将中望重读计作通过。
 - SPON 曾出现“找不到该产品授权信息”，连接器停止派发。后续已登录会话完成导出。该提示单独不能说明账号密码是否正确。登录和授权仍由用户在厂商软件处理。
-- CEEB 实测已到 `LJ_BSBB` 模版选择。参照建筑总碳排放输出阶段超时，未确认新 Word。指定该工作图调用 `native_doctor`，匹配此提示时返回 `cad_stage=ceeb_reference_carbon`，不返回命令行原文。查看原任务、CAD 和 Office 状态，不重复计算。超时只终止本工具的等待进程。
+- CEEB 实测已到 `LJ_BSBB` 模版选择，超时后未确认新 Word。后续检查发现所选专篇的 DWG 模版正在等待插入点。`cad_stage=ceeb_reference_carbon` 仅表示 `LASTPROMPT` 中上一次输出的类别。查看原任务和 CAD 当前提示，不重复计算。0.11.1 起，Word 报告书改用 `LJ_TPBG`。见[报告入口表](report-routes.md)。

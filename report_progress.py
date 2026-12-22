@@ -79,9 +79,11 @@ def describe(rec):
         info["next_step"] = "原文稿已改变或缺失，不能按已核验报告交付。"
     elif state == "busy":
         info["next_step"] = "另有 CAD 任务占用。先用 native_history 查询运行中任务。"
-    elif rec.get("module") == "CEEB" and any("选择模版" in s for s in rec.get("steps", [])):
+    elif (rec.get("module") == "CEEB" and rec.get("command") == "LJ_BSBB"
+          and any("选择模版" in s for s in rec.get("steps", []))):
         info["next_step"] = (
-            "已处理碳排放模版窗口，尚无有效报告回执。用 native_doctor 核对原图，检查 Office 和文件。不要重复提交。"
+            "已处理碳排放专篇模版窗口。旧版选择的是 DWG 模版，可能仍在等待插入点。"
+            "用 native_doctor 核对原图。命令结束后，Word 报告书应使用 LJ_TPBG。不要重复提交。"
         )
     else:
         info["next_step"] = "保留现场。先检查原任务、软件窗口和磁盘文稿，切勿盲目重发。"

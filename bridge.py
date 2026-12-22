@@ -90,7 +90,11 @@ def submit(sid,code,run=False):
  if not entry or not entry.get('host_verified'):raise ValueError('当前没有就绪的已核验 CAD 会话。旧版 DLL 请运行 01-setup.cmd 重新编译并从新会话绑定。')
  m=entry['module']
  if code!='PING' and code not in CAD_EXPORTS and not (m=='SUN' and code=='GBSSUNCSV') and code not in CAT[m]['actions']:raise ValueError('该模块没有此授权菜单项')
- if not run:return dict(preview=True,session=entry,command=code,label={**CAT[m]['actions'],**CAD_EXPORTS}.get(code,'导出日照标注' if code=='GBSSUNCSV' else '连接测试'))
+ if not run:
+  preview=dict(preview=True,session=entry,command=code,label={**CAT[m]['actions'],**CAD_EXPORTS}.get(code,'导出日照标注' if code=='GBSSUNCSV' else '连接测试'))
+  if m=='CEEB' and code=='LJ_BSBB':
+   preview['note']='碳排专篇的 DWG 模版会请求插入点。需要 Word 报告书时请用 native_report，命令为 LJ_TPBG。'
+  return preview
  jid=uuid.uuid4().hex
  req=BUS/(sid+'.req')
  if req.exists():raise ValueError('上一个请求尚未读取')

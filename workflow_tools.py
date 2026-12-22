@@ -203,7 +203,7 @@ def register(server):
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
                       report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False,
                       sponge_overview:dict[str,str]|None=None)->dict:
-        """异步请求原生报告。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
+        """异步请求原生报告。预览 route 核对菜单。CEEB 的 Word 用 LJ_TPBG。PHES 需计算，ITES 可选全图计算。BECH 支持 excel 和 word。BPV 精算需空白结果目录与 weather_site。低收益警告默认停止，保留警告出报告须显式传 export_despite_pv_warning。SPON 的 sponge_overview 仅补齐已确认的空白资料，预览可查字段，已有值不同会停止。"""
         import native_report as reports
         return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview)
 

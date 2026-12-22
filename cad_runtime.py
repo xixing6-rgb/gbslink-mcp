@@ -14,7 +14,7 @@ import psutil
 import bridge as b
 import cad_binding
 from host_identity import installed_shortcuts, scan_cad
-from suite_profiles import REPORTS
+from suite_profiles import REPORTS, report_route
 
 # A menu item can be present even if its .zrx didn't load. Check the actual profile.
 COMPONENTS = {
@@ -252,7 +252,8 @@ def describe(m, ids, path, sessions, identity):
         window=window,
         missing_components=missing if ids else [],
         report_components_missing=missing_report if ids else [],
-        report_command=REPORTS[m] if REPORTS[m] in b.CAT[m]["actions"] else None,
+        report_command=REPORTS[m] if report_route(m, b.CAT[m]["actions"])[0]["matched"] else None,
+        report_menu=report_route(m, b.CAT[m]["actions"])[0],
         dll_compiled=dll.is_file(),
         plugin_loaded=dll in mapped,
         bindings=[dict(id=s["id"], state=s["state"]) for s in matches],
@@ -304,9 +305,11 @@ def busy_probe(m, path, row):
             if (m == "CEEB" and status["menu"] == "LJ_BSBB"
                     and status.get("stage") == "ceeb_reference_carbon"):
                 row["cad_stage"] = status["stage"]
+                row["cad_stage_source"] = "LASTPROMPT"
+                row["cad_prompt_verified"] = False
                 row["next_step"] = (
-                    "碳排专篇停留在参照建筑总碳排放输出步骤。不能用命令行末尾的数值判断完成度。"
-                    "请查原任务和文稿，勿重发命令。"
+                    "正在执行碳排专篇。LASTPROMPT 只记录了上一条输出，当前可能在等待 CAD 插入点。"
+                    "请核对原图的实际提示，勿重发或盲输坐标。Word 报告书另用 LJ_TPBG。"
                 )
     except (ValueError, KeyError, OSError, subprocess.TimeoutExpired):
         row["cad_idle"] = None
