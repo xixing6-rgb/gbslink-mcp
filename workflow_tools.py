@@ -1,22 +1,34 @@
 import bridge as b
 import flows
 import handoff as h
+from tool_validation import explain
 
 
 def register(server):
     @server.tool()
+    @explain
+    def native_history(module:str="",drawing:str="",kind:str="all",view:str="all",
+                       limit:int=20,offset:int=0,related:str="")->dict:
+        """只读找回本机任务号。kind 可选 report、parameters、artifact、pdf、images、cad、chart、workflow、delivery 或 all。view 可选 attention、active、candidate 或 all。drawing 需指定模块，按副本路径及可用摘要筛选。related 查来源和派生成果。candidate 需另经 native_delivery 预览核实。"""
+        import native_history as history
+        return history.search(module,drawing,kind,view,limit,offset,related)
+
+    @server.tool()
+    @explain
     def native_delivery(runs:list[str],title:str="本机成果核对",execute:bool=False,expected_plan_sha256:str="")->dict:
         """按本机回执生成离线 HTML、相对路径清单与 ZIP。传 1 至 32 个报告、PDF、候选成果 run、CAD 导出 job_id 或制图 export_id。默认预览。执行时可传预览的 plan_sha256 核对选择。不会启动 CAD 或上传文件。"""
         from delivery import create
         return create(runs,title,execute,expected_plan_sha256)
 
     @server.tool()
+    @explain
     def native_delivery_check(run:str="",expected_sha256:str="",received_zip:str="")->dict:
         """传 run 复核本机归档与目录，或传 received_zip 核对 incoming 中收到的 ZIP 文件名。expected_sha256 接受预先保存的 zip_sha256。不会解压、执行或重算。"""
         from delivery import check
         return check(run,expected_sha256,received_zip)
 
     @server.tool()
+    @explain
     def native_doctor(module:str="",drawing:str="")->dict:
         """只读诊断安装、模块进程与包身份、登录阻塞、组件、窗口及绑定。可指定模块及 cases 内 DWG，不启动 CAD。"""
         from cad_runtime import doctor
@@ -122,6 +134,7 @@ def register(server):
                     warnings=[w for jid in jobs for w in b.status(jid)['result'].get('warnings',[])])
 
     @server.tool()
+    @explain
     def native_parameters(drawing:str,values:dict[str,str],dialog:str='日照标准',
                           mode:str='preview',expected:dict[str,str]|None=None,region_mm:list[int]|None=None)->dict:
         """经原生参数框读写当前 cases 副本。preview 预览，read 读后取消，test 填写读回后取消，apply 确认后重开核对。roundtrip 提交后复核并恢复。SUN 可选 region_mm 矩形，按全部遮挡物在工作副本生成新标注。VENT 参数设置用 submit 启动本地风场计算。三种正式写入须给现值 expected，可能影响共享标准。登录由使用者完成。"""
@@ -145,6 +158,7 @@ def register(server):
         return vent_native.recover(run,case,execute,iteration_cap)
 
     @server.tool()
+    @explain
     def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False,after_report:str="")->dict:
         """启动后在空白会话打开目标副本。传 after_report 须为同模块已结束的原生报告任务号，仅在同一宿主及上一工作图仍活跃时加开不同目录、不同名的副本，保留旧标签。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
         import native_params
@@ -157,6 +171,7 @@ def register(server):
         return artifact_tools.start(module,drawing,kinds,command,execute,timeout_s)
 
     @server.tool()
+    @explain
     def native_report_images(run:str,numbers:list[int]|None=None,min_side_px:int=0,
                              expected_word_sha256:str="",execute:bool=False)->dict:
         """预览或按原字节提取已核验 Word 正文内嵌 PNG、JPEG、BMP。run 是原生文稿或 WPS 转换任务号。可按序号或短边像素过滤。报告原图可用 export_id 一同交付。"""
@@ -164,6 +179,7 @@ def register(server):
         return export(run,numbers,min_side_px,expected_word_sha256,execute)
 
     @server.tool()
+    @explain
     def native_pdf_export(module:str,drawing:str,execute:bool=False,report_run:str="")->dict:
         """将副本目录唯一的 Word 或指定 native_report 任务的 Word 经 WPS 转为 PDF，另存并检查页数与页面尺寸。"""
         import artifact_tools
@@ -176,12 +192,14 @@ def register(server):
         return artifact_tools.recollect(run)
 
     @server.tool()
+    @explain
     def native_artifact_status(run:str)->dict:
         """查询成果扫描任务，不重发 CAD 命令。"""
         import artifact_tools
         return artifact_tools.status(run)
 
     @server.tool()
+    @explain
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False,
                       report_format:str="auto",weather_site:str="",export_despite_pv_warning:bool=False,
                       sponge_overview:dict[str,str]|None=None)->dict:
@@ -190,19 +208,22 @@ def register(server):
         return reports.start(module,drawing,execute,calculate,report_format,weather_site,export_despite_pv_warning,sponge_overview)
 
     @server.tool()
+    @explain
     def native_annual_load(drawing:str,filename:str="",report_run:str="",export_csv:bool=False,export_board:bool=False)->dict:
         """复核 BECH 逐时 Excel 的时间、单位、全年数据和月统计。输入同目录工作簿或原生报告任务号。可另存两份 CSV 和月耗量、峰值日与逐时分布图（SVG，有微软雅黑时另出 PNG）。"""
         import native_excel
         return native_excel.annual(drawing,filename,report_run,export_csv,export_board)
 
     @server.tool()
+    @explain
     def native_pv_yield(drawing:str,report_run:str="",export_csv:bool=False,export_board:bool=False)->dict:
         """核对 BPV 逐时发电、月总量和衰减。传 report_run 可与已核验 Word 的容量、月表和两张逐年表交叉检查。export_csv 可另存逐时、逐月及已对照的明细表。无需重新计算。"""
         import native_pv
         return native_pv.yield_summary(drawing,report_run,export_csv,export_board)
 
     @server.tool()
-    def native_report_status(run:str)->dict:
-        """查看报告执行步骤及文件摘要，不重发命令。"""
+    @explain
+    def native_report_status(run:str,inspect_files:bool=False)->dict:
+        """查询报告步骤和轮询状态，不重发。inspect_files 只统计已结束任务与工作图目录的同格式文稿，不接管迟到文稿或改变结论。"""
         import native_report as reports
-        return reports.read(run)
+        return reports.status(run,inspect_files)

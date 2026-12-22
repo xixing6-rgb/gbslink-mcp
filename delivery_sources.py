@@ -274,6 +274,7 @@ class Collector:
         self.start(run, m, "WPS 转换", note, late if rec is not initial else file)
         self.add(src, rec["source_sha256"], "原生 Word" if rr else "既有 Word", root)
         result = self.add(p, rec["report"]["sha256"], "WPS 转换 PDF", file.parent)
+        ensure(type(rec["report"].get("pages")) is int, "转换回执缺少页数，请用原文稿重新转换")
         ensure(result["pages"] == rec["report"]["pages"], "PDF 页数与回执不符")
 
     def changed(self, run, file):
@@ -354,6 +355,7 @@ class Collector:
 
     def chart(self, run, file):
         rec = self.read(file)
+        ensure(rec.get("summary"), "旧图表缺少导出记录路径，请从已核对的源数据重新出图")
         ensure(Path(rec["summary"]) == file and rec.get("export_id", run) == run, "图表与导出编号不符")
         folder = file.parent
         if file.name == "result.json":
@@ -411,6 +413,7 @@ class Collector:
             outputs = rec["outputs"]
             origin = b.BASE / "studies" / b.valid(rec["run"]) / "parameters.json"
             self.pin(origin, rec["parameter_record_sha256"])
+            ensure("iteration_cap" in rec, "风场图记录缺少迭代上限，请核对原工况并重新出图")
             cap = rec["iteration_cap"]
             ensure(type(cap) is int and 0 <= cap <= 2000, "风场迭代上限异常")
             n = len(rec["recoveries"])

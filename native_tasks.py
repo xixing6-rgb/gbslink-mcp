@@ -55,16 +55,24 @@ def read_state(root, run, filename):
     r = b.read(path)
     if r.get("run") != run:
         raise ValueError("任务记录不匹配")
-    if r.get("state") in {
-        "queued",
-        "dispatching",
-        "dispatched",
-        "working",
-        "waiting_document",
-        "waiting_files",
-        "starting",
-    }:
-        missing = time.time() - r.get("time", 0) > 60
+    return worker_state(r)
+
+
+def worker_state(record, *, active=None):
+    """Derive a live state without changing or rewriting the stored receipt."""
+    r = record.copy()
+    if active is None:
+        active = r.get("state") in {
+            "queued",
+            "dispatching",
+            "dispatched",
+            "working",
+            "waiting_document",
+            "waiting_files",
+            "starting",
+        }
+    if active:
+        missing = time.time() - r.get("time", r.get("updated", 0)) > 60
         if r.get("pid"):
             try:
                 missing = abs(psutil.Process(r["pid"]).create_time() - r["born"]) > 0.01

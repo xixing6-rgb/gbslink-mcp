@@ -1,8 +1,8 @@
-# GBSLink 0.10.0
+# GBSLink 0.11.0
 
 让 MCP 客户端在本机调用斯维尔绿建系列 2025 和随附的 ZWCAD OEM 2021。非官方开源项目，MIT 许可，面向 Windows x64 简体中文版。其他 CAD 宿主、产品年份及操作系统尚未实测。
 
-[首次安装](先读我.txt) · [模块实测表](docs/verification-0.8.md) · [本版实测与调用示例](docs/verification-0.10.md) · [离线交付与复核](docs/delivery.md) · [更新日志](CHANGELOG.md) · [46 个工具](#46-个工具) · [竞赛图表](#竞赛图表)
+[首次安装](先读我.txt) · [找回任务与排障](docs/history.md) · [模块实测表](docs/verification-0.8.md) · [光伏与原图示例](docs/verification-0.10.md) · [离线交付与复核](docs/delivery.md) · [更新日志](CHANGELOG.md) · [47 个工具](#47-个工具) · [竞赛图表](#竞赛图表)
 
 ## 目前能做到哪一步
 
@@ -15,6 +15,7 @@
 | 数据与图表 | 已按样例重绘日照分档、全年冷热负荷、逐时光伏发电、通风残差、风速与运动压力图。保留单位、来源摘要、统计口径和 CSV |
 | CAD | BPV 样图实测 DWG 导出并由中望重读，模型空间 485 个实体。DXF 实文件经独立读取核对，详见[验收记录](docs/verification-0.8.md) |
 | 成果交付 | 已用 24 份本机回执生成离线目录和 ZIP，包含 10 个模块的 197 个文件。每件标明来源。接收方可用 `06-verify.cmd` 离线核对 |
+| 任务查询 | 按模块、工作图和关联任务找回编号。实测 49 条候选可分别通过归档预览，4 份信息不全的旧回执列为待复核 |
 | 部署与排障 | 01 安装、03 自检、05 诊断。原生任务按宿主和工作图核对身份，授权不足时停止，不反复拉起登录框 |
 
 ## 快速开始
@@ -25,6 +26,8 @@
 4. 登录只在厂商窗口完成。MCP 不收集账号和口令，不代点授权或安全确认。诊断若返回 `license_missing`，表示该模块弹出“找不到该产品授权信息”，请核对其产品版本和授权范围。重复派发、重装插件或输入 NETLOAD 都不能授予产品权限。
 
 ## 生成一套可交付的本机成果
+
+找不到任务号时，让客户端先调用 `native_history`。例如，传 `{"module":"BPV","view":"candidate"}` 查光伏交付候选，传 `{"view":"attention"}` 查需要复核的任务。报告中断后用原编号调用 `native_report_status`，加上 `inspect_files=true` 可核对落盘文稿数量。详见[找回任务与核对报告](docs/history.md)。
 
 需要报告原图时，先调用 `native_report_images`，传已核验的 Word 任务号或 WPS 转换任务号。预览后可选图并绑定源文稿摘要。导出的 `export_id` 可用于下方归档。原图中可能包含标识或示意图，需按正文核对图题、单位与工况。详见[原图与光伏表格核对](docs/verification-0.10.md)。
 
@@ -153,12 +156,13 @@
 - 如果电脑操作层拒绝操作该窗口，先使用已有的独立 ZWCAD 窗口完成一次 `NETLOAD` 与绑定。常规命令经插件通信。参数工具另用 CAD COM、进程和控件校验，不依赖鼠标点击。
 - 如果 `NETLOAD` 弹出文件选择框并一直等待，先按 `Esc` 取消当前命令，确认没有另一个模态窗口遮挡，再重新执行。不要关闭或放宽系统安全设置来绕过加载限制。
 
-## 46 个工具
+## 47 个工具
 
 | 工具 | 用法 |
 | --- | --- |
 | native_delivery | 按回执预览或创建离线 HTML、清单与 ZIP，保留各类成果的验证范围 |
 | native_delivery_check | 复核本机归档或 incoming 目录内的成果 ZIP，支持比对另存的摘要 |
+| native_history | 找回历史任务号、关联来源、交付候选和需复查记录。不运行 CAD 或 Office |
 | native_doctor | 只读检查模块、OEM 进程、授权阻塞、图纸与绑定状态 |
 | native_prepare | 为已适配模块准备工作副本、连接和参数组件 |
 | native_parameters | 读取、试填、提交或恢复适配的原生参数 |
@@ -168,7 +172,7 @@
 | native_report_images | 从已核验 Word 正文按首次引用顺序提取 PNG、JPEG、BMP 原始文件，支持预览、尺寸和序号筛选 |
 | native_annual_load | 复核 BECH 全年逐时表，输出月表、逐时数据和冷热负荷图 |
 | native_pv_yield | 交叉核对 BPV 逐时数据、首年衰减、Word 月表和逐年表，按需输出图表和 CSV |
-| native_report_status | 查询原生报告步骤、状态和文件摘要，不重发命令 |
+| native_report_status | 查询原生报告步骤、轮询时间和文件摘要，可选统计同格式文稿，不重发命令 |
 | native_artifact_scan | 扫描或执行模块白名单命令，核验 CAD、PDF、图片和数据文件 |
 | native_artifact_collect | 按任务号复查迟到的成果或 PDF，保留原回执，不重发 |
 | native_artifact_status | 查询成果扫描状态和文件摘要，不重发命令 |

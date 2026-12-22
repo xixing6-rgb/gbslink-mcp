@@ -13,6 +13,7 @@ import native_params as n
 import cad_binding
 import native_tasks as tasks
 import native_excel as excel
+import report_progress as progress
 from suite_profiles import REPORTS
 
 b, h = n.b, n.h
@@ -20,7 +21,7 @@ MARKERS = {
     "BECS": ("建筑节能设计报告书",),
     "TERA": ("住区热环境设计报告书",),
     "BESI": ("建筑能效测评报告书", "建筑能耗计算书"),
-    "CEEB": ("碳排放计算专篇", "建筑碳排放"),
+    "CEEB": ("碳排放计算专篇", "建筑碳排放", "建筑节能运行降碳报告书"),
     "ITES": ("室内舒适温度达标比例报告", "自然室温", "室内热环境"),
     "SEDU": ("场地噪声", "室外噪声"),
     "BECH": ("全年负荷计算报告书",),
@@ -62,7 +63,11 @@ def verify(file, module, settings=None):
         marker = next((k for k in MARKERS[module] if k in text), None)
         if not marker or len(text) < 100:
             raise ValueError("没有找到足够正文或模块标题")
-        extra = {}
+        from report_content import carbon, template_check
+
+        extra = template_check(module, text)
+        if module == "CEEB":
+            extra.update(carbon(root))
         if module == "BPV":
             from native_pv import report_match
             from pv_tables import compare
@@ -409,11 +414,11 @@ def config(m, calculate):
     return cmd
 
 
-def fresh(path, fmt):
+def document_files(folder, fmt):
     from artifact_tools import candidates
 
     exts = (".xlsx", ".xls") if fmt == "excel" else (".docx",)
-    return {p for p in candidates(path.parent, "office") if p.suffix.lower() in exts}
+    return {p for p in candidates(folder, "office") if p.suffix.lower() in exts}
 
 
 def run_work(out, r):
@@ -455,9 +460,10 @@ def _run_bound(out, r):
             r["settings"] = {
                 k: totals[k] for k in ("weather_site", "capacity_kwp", "first_year_mwh", "modules")
             }
+    progress.mark(r, "preparing", save)
     prior = office()
-    old = fresh(path, r["format"])
-    save()
+    old = document_files(path.parent, r["format"])
+    progress.mark(r, "command", save)
     seen = set()
     args = [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "dispatch", r["run"]]
     with subprocess.Popen(
@@ -471,6 +477,7 @@ def _run_bound(out, r):
             while time.monotonic() < until:
                 time.sleep(0.8)
                 tasks.same_host(host, m)
+                progress.mark(r, r["report_phase"], save)
                 if worker.poll() in (10, 11) and m == "BPV":
                     raise ValueError(PV_PREREQUISITE if worker.poll() == 10 else PV_ECONOMICS)
                 if worker.poll() not in (None, 0):
@@ -483,7 +490,7 @@ def _run_bound(out, r):
                     if action:
                         r["steps"].append(action)
                         r.update(state="working")
-                        save()
+                        progress.mark(r, "dialog", save, force=True)
                         if r.get("warning_declined"):
                             raise ValueError(
                                 "原生软件提示经济效益极低。已停止报告输出，请核对工况。保留该警告输出报告时需显式设置 export_despite_pv_warning。"
@@ -504,17 +511,18 @@ def _run_bound(out, r):
                 if ended is None:
                     ended = time.monotonic()
                     r.update(state="waiting_document")
-                    save()
+                    progress.mark(r, "document", save)
                 now = time.monotonic()
                 if now - ended < 2 or now < next_probe:
                     continue
                 next_probe = now + 2
-                new = fresh(path, r["format"]) - old
+                new = document_files(path.parent, r["format"]) - old
                 evidence = None
                 settings = verification_settings or r.get("settings")
                 if len(new) > 1:
                     raise ValueError("检测到多份新文稿，无法确定来源")
                 if new:
+                    progress.mark(r, "file", save)
                     (src,) = new
                     sig = (src, src.stat().st_size, src.stat().st_mtime_ns)
                     if now - ended > 90:
@@ -535,8 +543,10 @@ def _run_bound(out, r):
                     if original["sha256"] != evidence["sha256"] or h.digest(src) != evidence["sha256"]:
                         raise ValueError("文稿仍有变化，保留副本供检查")
                 else:
+                    progress.mark(r, "office", save)
                     evidence = capture(m, prior, out, r["format"], settings)
                 if evidence:
+                    progress.mark(r, "checking", save)
                     tasks.same_host(host, m)
                     if h.digest(path) != r["drawing_sha256"]:
                         raise ValueError("报告期间工作图文件发生变化，未确认文稿归属")
@@ -553,7 +563,7 @@ def _run_bound(out, r):
                         if form(m, path) == (window, HOURLY) and gui.GetAncestor(window, 3) == host["hwnd"]:
                             gui.PostMessage(window, 16, 0, 0)
                             r["browser_close_requested"] = True
-                    save()
+                    progress.mark(r, "exported", save)
                     return
                 if now - ended > 90:
                     break
@@ -577,6 +587,15 @@ def read(run):
         ):
             record.update(state="evidence_changed", export_verified=False, reason="文稿已改变或缺失")
     return record
+
+
+def status(run, inspect_files=False):
+    """Describe the original job. A late or unrelated document never upgrades its receipt."""
+    rec = read(run)
+    rec["monitor"] = progress.describe(rec)
+    if inspect_files:
+        rec["file_check"] = progress.inspect_files(rec, n.ROOT)
+    return rec
 
 
 def start(
