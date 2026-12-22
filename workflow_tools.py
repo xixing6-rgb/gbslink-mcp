@@ -118,16 +118,20 @@ def register(server):
         return native_params.operate(dialog,drawing,values,mode,expected,region_mm)
 
     @server.tool()
-    def native_wind_status(run:str)->dict:
-        """核验本次 VENT 提交后新算例的输入文件和正迭代步的 U/p 场，不以队列提示判断成功。"""
+    def native_wind_status(run:str,include_recovery:bool=False,export_csv:bool=False,export_board:bool=False,
+                           iteration_cap:int=0,section_z_m:float|None=None)->dict:
+        """核验 VENT 队列与 U/p 场。include_recovery 检查复跑日志。iteration_cap 选择已有独立对照。section_z_m 指求解坐标的绝对 Z 米值，核对各季同标高的速度、运动压力和截面面积，可导出 CSV 与图。此操作不会启动计算。"""
+        if include_recovery or export_csv or export_board or iteration_cap or section_z_m is not None:
+            from wind_quality import diagnose
+            return diagnose(run, export_csv, export_board, iteration_cap, section_z_m)
         import vent_native
         return vent_native.status(run)
 
     @server.tool()
-    def native_wind_recover(run:str,case:str,execute:bool=False)->dict:
-        """仅当本机 VENT 队列已结束且无网格，按原始快照在独立目录重算一项。使用随附求解器，限可信的本地测试图。再次调用查询状态。"""
+    def native_wind_recover(run:str,case:str,execute:bool=False,iteration_cap:int=0)->dict:
+        """本机 VENT 队列结束且零网格时在副本复跑。仅可信测试图。若复跑达到原上限且未声明收敛，可另用 iteration_cap 整数设置更高上限，在相同网格上从零做独立对照。默认预览，再次调用查询。"""
         import vent_native
-        return vent_native.recover(run,case,execute)
+        return vent_native.recover(run,case,execute,iteration_cap)
 
     @server.tool()
     def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False)->dict:
