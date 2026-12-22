@@ -66,6 +66,25 @@ class Boards(unittest.TestCase):
         self.csv.write_text('changed')
         self.assertRaises(ValueError,boards.sun_labels,self.jid,digest,'test','scenario')
 
+    def test_native_grid_requires_an_explicit_group_for_overlaps(self):
+        with self.csv.open("a",encoding="utf8") as f:
+            f.write("3,0,0,0,2+,5\n4,1000,0,0,2+,5\n")
+        digest=hashlib.sha256(self.csv.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError,"group"):
+            boards.sun_labels(self.jid,digest,'test','example')
+        record=boards.sun_labels(self.jid,digest,'test','example',1000,2)
+        self.assertEqual(record["labels"],{"2+":2})
+        self.assertEqual(record["selected_group"],2)
+        self.assertEqual(record["first_handle"],"3")
+        self.assertIn("导出组 2",Path(record["path"]).read_text(encoding="utf8"))
+
+    def test_native_board_rejects_a_grid_that_collapses_two_points(self):
+        with self.csv.open("a",encoding="utf8") as f:
+            f.write("3,1001,0,0,2+,5\n")
+        digest=hashlib.sha256(self.csv.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError,"同一格"):
+            boards.sun_labels(self.jid,digest,'test','example',1000)
+
     def test_case_only(self):
         self.meta['dwg']=str(b.BASE/'outside.dwg')
         b.save(b.BUS/(self.jid+'.json'),self.meta)

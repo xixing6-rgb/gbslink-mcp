@@ -304,5 +304,6 @@ def annual(drawing, filename="", report_run="", export_csv=False, export_board=F
             result["warning"] = "未检测到微软雅黑字体，仅输出矢量 SVG。"
     if export_board or export_csv:
         result["summary"] = str(dest / "summary.json")
+        result["export_id"] = dest.name
         b.save(dest / "summary.json", result)
     return result

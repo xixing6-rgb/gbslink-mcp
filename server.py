@@ -66,10 +66,10 @@ def sungrid_board(job_id:str,title:str,notes:str,zone:dict|None=None)->dict:
  from boards import solar_sheet
  return solar_sheet(job_id,title,notes,zone)
 @server.tool()
-def sun_native_board(job_id:str,sha256:str,title:str,conditions:str,grid_mm:int=1000)->dict:
- """SUN 区域分析工作图按 GBSSUNCSV 导出的原始标注分档绘图。必须填写实际工况、布局网格和文件摘要。"""
+def sun_native_board(job_id:str,sha256:str,title:str,conditions:str,grid_mm:int=1000,group:int=0)->dict:
+ """对有命令回执的 SUN 标注分档制图。填写实际工况、网格与完整源表摘要。重复网格须先用 sun_labels 核对，再明确选择 group。"""
  from boards import sun_labels
- return sun_labels(job_id,sha256,title,conditions,grid_mm)
+ return sun_labels(job_id,sha256,title,conditions,grid_mm,group)
 @server.tool()
 def vent_site(model:str,wind_from:str='W',speed_m_s:float=4)->dict:
  """VENT 随附求解器场地测试，models 下封闭 STL，米制，水平 ±60 m、高度 -4 至 8 m，风向 W 或 E。"""

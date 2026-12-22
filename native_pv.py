@@ -523,7 +523,9 @@ def yield_summary(drawing, report_run="", export_csv=False, export_board=False):
         if len(charts) == 1:
             info["warning"] = "未检测到微软雅黑字体，仅输出矢量 SVG。"
     info.update(
-        outputs=[dict(file=str(p), sha256=h.digest(p)) for p in outputs], summary=str(folder / "summary.json")
+        outputs=[dict(file=str(p), sha256=h.digest(p)) for p in outputs],
+        summary=str(folder / "summary.json"),
+        export_id=folder.name,
     )
     b.save(folder / "summary.json", info)
     return info

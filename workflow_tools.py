@@ -5,6 +5,18 @@ import handoff as h
 
 def register(server):
     @server.tool()
+    def native_delivery(runs:list[str],title:str="本机成果核对",execute:bool=False,expected_plan_sha256:str="")->dict:
+        """按本机回执生成离线 HTML、相对路径清单与 ZIP。传 1 至 32 个报告、PDF、候选成果 run、CAD 导出 job_id 或制图 export_id。默认预览。执行时可传预览的 plan_sha256 核对选择。不会启动 CAD 或上传文件。"""
+        from delivery import create
+        return create(runs,title,execute,expected_plan_sha256)
+
+    @server.tool()
+    def native_delivery_check(run:str="",expected_sha256:str="",received_zip:str="")->dict:
+        """传 run 复核本机归档与目录，或传 received_zip 核对 incoming 中收到的 ZIP 文件名。expected_sha256 接受预先保存的 zip_sha256。不会解压、执行或重算。"""
+        from delivery import check
+        return check(run,expected_sha256,received_zip)
+
+    @server.tool()
     def native_doctor(module:str="",drawing:str="")->dict:
         """只读诊断安装、模块进程与包身份、登录阻塞、组件、窗口及绑定。可指定模块及 cases 内 DWG，不启动 CAD。"""
         from cad_runtime import doctor
@@ -82,8 +94,8 @@ def register(server):
         return report(run,index,column,unit,basis,relation,limit)
 
     @server.tool()
-    def sun_labels(drawing:str,csv_name:str)->dict:
-        """读取 SUN 副本旁 GBSSUNCSV 导出的日照标注，保留加号原义未定，自动绘制分布图和频数图。"""
+    def sun_labels(drawing:str,csv_name:str,group:int=0,sha256:str="")->dict:
+        """读取 SUN 的 GBSSUNCSV 标注。默认分组对照完全重合的等序网格，不推测工况。手动选一组时传从 1 开始的 group 和完整源表 sha256。ambiguous_grid 只保留源表。"""
         from figures import labels
         import re,uuid
         dwg=h.case_path('SUN',drawing)
@@ -91,8 +103,7 @@ def register(server):
             raise ValueError('需要与图纸同名的 .sun-编号.csv')
         f=dwg.parent/csv_name
         if f.resolve()!=f:raise ValueError('文件路径异常')
-        result=labels(f,b.BASE/'exports'/uuid.uuid4().hex)
-        return dict(result,drawing_sha256=h.digest(dwg))
+        return labels(f,b.BASE/'exports'/uuid.uuid4().hex,group,sha256,dwg)
 
     @server.tool()
     def workflow_render(run:str)->dict:

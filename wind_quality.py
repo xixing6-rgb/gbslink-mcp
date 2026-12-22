@@ -300,6 +300,7 @@ def diagnose(run, export_csv=False, export_board=False, iteration_cap=0, section
         validate_sources()
         info["outputs"] = [dict(file=str(final / f.name), sha256=h.digest(f)) for f in generated]
         info["summary"] = str(final / "summary.json")
+        info["export_id"] = final.name
         b.save(out / "summary.json", info)
         if final.resolve() != final or final.exists() or out.resolve() != out:
             raise ValueError("导出路径已变动")

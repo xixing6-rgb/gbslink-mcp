@@ -201,7 +201,7 @@ def solar_sheet(job_id,title,notes,zone=None):
     result.update(metrics=metrics,rule_ids=[13,14,34,35],zone=zone,source='offline_solver')
     return result
 
-def sun_labels(job_id,sha256,title,conditions,grid_mm=1000):
+def sun_labels(job_id,sha256,title,conditions,grid_mm=1000,group=0):
     """Display native labels as categories. No numeric imputation for plus labels."""
     import re
     from collections import Counter,defaultdict
@@ -215,16 +215,18 @@ def sun_labels(job_id,sha256,title,conditions,grid_mm=1000):
                re.fullmatch(re.escape(dwg.stem)+r'\.sun-[a-f0-9]{32}\.csv',e['name'])),None)
     if not item or grid_mm<1 or grid_mm>100000:raise ValueError('需指定本次导出 CSV 的 SHA-256 及有效网格')
     p=dwg.parent/item['name']
-    if p.resolve()!=p or hashlib.sha256(p.read_bytes()).hexdigest()!=sha256:raise ValueError('文件内容变化')
+    from sun_records import load as load_labels
+    src=load_labels(p,sha256)
+    if src.problem:raise ValueError(src.problem)
+    selected=src.choice(group,sha256)
+    if selected is None:
+        raise ValueError("图中存在多组网格。请先用 sun_labels 对照，再提供明确的 group 和完整源表摘要。")
+    block=src.group(selected)
     points={}
-    with p.open(encoding='utf-8-sig',newline='') as f:
-        for row in csv.DictReader(f):
-            label=row['label']
-            if not re.fullmatch(r'[0-9]{1,2}\+?',label):raise ValueError('仅支持整点和带 + 标注')
-            xy=(float(row['x_mm']),float(row['y_mm']))
-            if xy in points or len(points)>=250000 or not all(math.isfinite(q) for q in xy):
-                raise ValueError('重复坐标、无效坐标或点数过多，请使用一次计算的新副本')
-            points[xy]=label
+    for entry in block:
+        if not re.fullmatch(r'[0-9]{1,2}\+?',entry.tag):raise ValueError('仅支持整点和带 + 标注')
+        points[entry.x/10000,entry.y/10000]=entry.tag
+    group_note=f"　 /　导出组 {selected}（共 {src.total} 组）" if src.total>1 else ""
     counts=Counter(points.values())
     if not points or len(counts)>21:raise ValueError('无有效网格或标记种类超过 21')
     classes=sorted(counts,key=lambda x:(int(x.rstrip('+')),x.endswith('+')))
@@ -232,10 +234,13 @@ def sun_labels(job_id,sha256,title,conditions,grid_mm=1000):
     y0=max(y for x,y in points)
     paths=defaultdict(list)
     w=h=0
+    occupied=set()
     for (x,y),label in points.items():
         u,v=(x-x0)/grid_mm,(y0-y)/grid_mm
         if max(abs(u-round(u)),abs(v-round(v)))>.01:raise ValueError('文字中心与网格不匹配')
         i,j=round(u),round(v)
+        if (i,j) in occupied:raise ValueError('多个标注映射到同一格，请检查网格间距')
+        occupied.add((i,j))
         w,h=max(i+1,w),max(j+1,h)
         paths[label].append(f'M{i} {j}h1v1h-1Z')
     if w*h>1000000:raise ValueError('网格过大')
@@ -247,9 +252,9 @@ def sun_labels(job_id,sha256,title,conditions,grid_mm=1000):
         layers+=f'<path fill="{color}" d="{"".join(paths[label])}"/>'
         n=counts[label]
         bars+=f'<div class="row" style="height:{min(42,755//len(classes))}px"><b style="width:44px">{label}</b><span style="width:48%;background:#e8eae1"><div style="height:16px;width:{100*n/max(counts.values()):.3f}%;background:{color}"></div></span><span style="width:76px;text-align:right">{n:,}</span><span style="width:76px;text-align:right">{100*n/len(points):.2f}%</span></div>'
-    body=f'''<body><article><header><div><em>GBS LINK　/　SUN　　区域分析　·　原生工作图回读</em>
+    body=f'''<body><article><header><div><em>GBS LINK　/　SUN　　区域分析　·　原生工作图回读{group_note}</em>
     <h1>{esc(title)}</h1></div><aside>原始标注　{len(points):,} 点　 /　网格 {grid_mm} mm<br>
-    计算点范围　{(w-1)*grid_mm/1000:g} × {(h-1)*grid_mm/1000:g} m　 /　图上方为 +Y ↑</aside></header>
+    文字中心范围　{(w-1)*grid_mm/1000:g} × {(h-1)*grid_mm/1000:g} m　 /　图上方为 +Y ↑</aside></header>
     <p style="color:#a33d27;font-weight:bold">{esc(conditions)}</p>
     <div style="display:grid;grid-template-columns:910px 1fr;gap:50px;height:853px"><div>
     <svg viewBox="0 0 {w} {h}" height="833"><rect width="{w}" height="{h}" fill="#deded7"/>
@@ -257,4 +262,6 @@ def sun_labels(job_id,sha256,title,conditions,grid_mm=1000):
     <section><h2>日照标记　 /　点数与占比</h2>{bars}</section></div>
     <small>原样保留“+”分档。灰色表示无标注，不计入分母。标注位置取文字外包框中心。工况由操作者填报，未作合规判定。</small>
     <footer><span>SUN　 /　{job_id}</span><span>CSV　SHA-256　{sha256[:24]}…　 /　规则 13、35</span></footer></article></body>'''
-    return dict(export(STYLE+body,job_id),labels=dict(counts),points=len(points),source_sha256=sha256)
+    if p.resolve()!=p or hashlib.sha256(p.read_bytes()).hexdigest()!=sha256:raise ValueError('制图期间文件变化')
+    return dict(export(STYLE+body,job_id),labels=dict(counts),points=len(points),source_sha256=sha256,
+                group_count=src.total,selected_group=selected,first_handle=block[0].raw[0],last_handle=block[-1].raw[0])

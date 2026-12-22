@@ -21,4 +21,5 @@ models/*
 !models/court.stl
 handoffs/
 exports/
+incoming/
 studies/

@@ -25,6 +25,7 @@ palette=LinearSegmentedColormap.from_list('wind',['#20375c','#216c98','#1ba59e',
 sun=LinearSegmentedColormap.from_list('sun',['#21394f','#57889d','#d8e1ce','#ffe0a2','#f69c51','#b84020'])
 
 
+
 def listed(path,width):
     raw=path.read_text(encoding='ascii')
     match=re.search(r'(?m)^(\d+)\s*\n\(\s*\n(.*?)\n\)',raw,re.S)
@@ -194,47 +195,10 @@ def render(d,jobs):
     return files
 
 
-def labels(path,out):
-    """Categorical only. Never turn a plus suffix into an invented duration."""
-    from collections import Counter
-    if not 0<path.stat().st_size<32_000_000:raise ValueError('CSV 大小异常')
-    buf=path.read_bytes()
-    rows=list(csv.DictReader(io.StringIO(buf.decode('utf-8-sig'))))
-    if not 1<=len(rows)<=250000:raise ValueError('标注数量异常')
-    tags=[r['label'] for r in rows]
-    if any(not re.fullmatch(r'[0-9]{1,2}([.:][0-9]{1,5})?\+?',v) for v in tags):
-        raise ValueError('存在未识别标注')
-    xyz=np.array([[float(r[k])/1000 for k in ('x_mm','y_mm','z_mm')] for r in rows])
-    if not np.isfinite(xyz).all() or len(set(xyz[:,2]))!=1 or len(set(map(tuple,xyz[:,:2])))!=len(rows):
-        raise ValueError('标注坐标重复、无效或分层，请先检查结果图层')
-    counts=Counter(tags)
-    names=sorted(counts,key=lambda v:(float(v.rstrip('+').replace(':','.')),v))
-    if len(names)>36:raise ValueError('类别过多，请按时制和标签规则单独处理')
-    out.mkdir(parents=True)
-    (out/'labels.csv').write_bytes(buf)
-    with (out/'counts.csv').open('w',encoding='utf-8-sig',newline='') as f:
-        w=csv.writer(f)
-        w.writerow(['label','count','share_percent'])
-        for n in names:w.writerow([n,counts[n],round(100*counts[n]/len(rows),3)])
-    fig,axs=plt.subplots(1,2,figsize=(14,8),gridspec_kw={'width_ratios':[1.35,1]})
-    fig.subplots_adjust(left=.064,right=.943,bottom=.14,top=.80,wspace=.22)
-    fig.text(.06,.91,'SUN    /    日照结果图层     ·     标注分布与频数',fontsize=20,weight='bold')
-    fig.text(.06,.86,f'共 {len(rows):,} 个文字标注    /    {len(names)} 类    /    位置取文字包围盒中心，按毫米转米    /    数据来源为 DWG「日-结果」图层导出表')
-    colors=sun(np.linspace(.03,.98,len(names)))
-    ax,bar=axs
-    mapping={n:k for k,n in enumerate(names)}
-    ax.scatter(*xyz[:,:2].T,c=colors[[mapping[v] for v in tags]],s=min(60,198000/len(rows)),lw=0,marker='s')
-    ax.set(aspect='equal',xlabel='X  /  m',ylabel='Y  /  m',facecolor='#f0eee7')
-    nvals=[counts[k] for k in names]
-    bars=bar.barh(names,nvals,color=colors,height=.76)
-    bar.bar_label(bars,padding=5,fontsize=9)
-    bar.set(xlabel='标注数量  /  个',xlim=(0,max(nvals)*1.2))
-    bar.invert_yaxis()
-    save(fig,out,'sun_labels','保留原始数字及加号，颜色对应类别。空白处无标注。计算日期、时段、标注含义和测点高度须核对工程设置，不能据此认定达标率。')
-    info=dict(png=str(out/'sun_labels.png'),svg=str(out/'sun_labels.svg'),table=str(out/'counts.csv'),
-              counts=dict(counts),samples=len(rows),sha256=h.digest(out/'labels.csv'),native_verified=False)
-    b.save(out/'result.json',info)
-    return info
+def labels(path,out,group=0,sha256="",drawing=None):
+    """Classify complete, repeated GBSSUNCSV grids without merging overlapping points."""
+    from sun_records import export
+    return export(path,out,group,sha256,drawing)
 
 
 def report(run,index,column,unit,basis,relation,limit):

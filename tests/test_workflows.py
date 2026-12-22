@@ -19,7 +19,7 @@ class Workflow(unittest.TestCase):
         temp=tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root=Path(temp.name).resolve()
-        for p in [patch.multiple(b,CASES=root/'cases',BUS=root/'bus',JOBS=root/'jobs',
+        for p in [patch.multiple(b,BASE=root,CASES=root/'cases',BUS=root/'bus',JOBS=root/'jobs',
                                 CAT={'SUN':dict(installed=True,name='测试',actions={'LJ_RZ_QYFX':'区域'})}),
                   patch.object(h,'ROOT',root/'manual'),patch.object(flows,'ROOT',root/'studies')]:
             p.start()
@@ -60,6 +60,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(sent,['PING','LJ_RZ_QYFX','GBSSUNCSV'])
         self.assertEqual(self.a['state'],'files_captured')
         self.assertEqual(self.a['files'][0]['charts']['counts'],{'1+':1,'2':1})
+        import delivery
+        target=self.a['files'][0]['charts']['export_id']
+        self.assertEqual(delivery.create([target])['counts']['modules'],1)
         args=[self.d.name,0,'aci','index','测试阈值','>=',5]
         self.assertEqual(figures.report(*args)['matched'],1)
         Path(self.a['files'][0]['file']).write_text('changed')

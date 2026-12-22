@@ -5,7 +5,7 @@ from catalog import BASE,scan
 BUS=BASE/'exchange'
 JOBS=BASE/'jobs'
 CASES=BASE/'cases'
-for path in [BUS,JOBS,CASES,BASE/'models']:path.mkdir(exist_ok=True)
+for path in [BUS,JOBS,CASES,BASE/'models',BASE/'incoming']:path.mkdir(exist_ok=True)
 from paths import runtime, SUITE as SUITE
 import importlib.util
 CAT=scan()
