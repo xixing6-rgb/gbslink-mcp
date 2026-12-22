@@ -130,6 +130,24 @@ def register(server):
         return native_params.prepare(module,drawing,execute)
 
     @server.tool()
+    def native_artifact_scan(module:str,drawing:str,kinds:str="all",command:str="",execute:bool=False,timeout_s:int=300)->dict:
+        """扫描或执行白名单原生命令并核验 CAD、PDF、图片及数据成果。默认预览，不接收任意路径或任意命令。"""
+        import artifact_tools
+        return artifact_tools.start(module,drawing,kinds,command,execute,timeout_s)
+
+    @server.tool()
+    def native_pdf_export(module:str,drawing:str,execute:bool=False)->dict:
+        """把已核验的原生 Word 报告经 WPS 无鼠标导出 PDF，并核验 PDF 头和结束标记。"""
+        import artifact_tools
+        return artifact_tools.export_pdf(module,drawing,execute)
+
+    @server.tool()
+    def native_artifact_status(run:str)->dict:
+        """查询成果扫描任务，不重发 CAD 命令。"""
+        import artifact_tools
+        return artifact_tools.status(run)
+
+    @server.tool()
     def native_report(module:str,drawing:str,execute:bool=False,calculate:bool=False)->dict:
         """异步请求当前 cases 副本的斯维尔原生报告，默认预览。PHES 须 calculate=true，ITES 可选全图计算。仅核验新 Office 文档，不代表计算有效。"""
         import native_report as reports
