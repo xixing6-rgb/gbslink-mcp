@@ -27,7 +27,7 @@
 | SUN 日照 | `LJ_RZ_RZBG` 日照报告 | 自动核对并选择三张已有原表 | [Word、PDF、表格和重绘实测](verification-0.15.md)，无重算 |
 | DALI 采光 | `LJ_CG_CGBG` 采光报告 | — | Word 待验 |
 | VENT 通风 | `LJ_V_SWBG` 室外报告 | — | Word 待验，[本机三季隔离复跑](verification-0.16.md)另计 |
-| BPV 光伏 | `LJ_RZ_GFBG` 光伏报告 | `LJ_RZ_GFFD` → `LJ_RZ_JJXY` → 报告 | Word |
+| BPV 光伏 | `LJ_RZ_GFBG` 光伏报告 | `LJ_RZ_GFFD` → `LJ_RZ_JJXY` → 报告 | Word，精算伴随六表 XLS |
 | BECS 节能 | `LJ_JNBG` 节能报告 | — | Word |
 | BESI 能耗 | `LJ_BSBG` 能耗报告 | — | Word |
 | BECH 负荷 | `LJ_FHLL` 负荷浏览 | `LJ_QNFH` 全年负荷 | Excel、Word |
@@ -43,6 +43,8 @@
 ## 3　CEEB 旧任务为什么没有 Word
 
 0.13.0 已用两份独立副本实测报告书。需要补算负荷、能耗时，请按[联合计算与原始数据复核](verification-0.13.md)操作。直接导出旧结果不会自动补算。
+
+0.18.0 的 BPV 通过 Word 路线发起，六表 XLS 有独立回执。请查看[原生工作簿与中断恢复](verification-0.18.md)。仅 BECH 可直接设置 report_format 为 excel。
 
 0.17.0 新增[住宅报告路径与实测边界](verification-0.17.md)。住宅需要 `calculate=true` 且显式传 `ceeb_book`。不要把公建的两条命令照搬到住宅，也不要依赖窗口上次记忆的报告类型。
 

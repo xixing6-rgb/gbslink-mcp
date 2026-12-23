@@ -9,7 +9,7 @@ def register(server):
     @explain
     def native_history(module:str="",drawing:str="",kind:str="all",view:str="all",
                        limit:int=20,offset:int=0,related:str="")->dict:
-        """只读找回本机任务号。kind 可选 report、parameters、wind_batch、artifact、pdf、images、tables、cad、chart、workflow、delivery 或 all。view 可选 attention、active、candidate 或 all。drawing 需指定模块，按副本路径及可用摘要筛选。related 查来源和派生成果。candidate 需另经 native_delivery 预览核实。"""
+        """只读找回本机任务号。kind 可选 report、dxf、parameters、wind_batch、project_wind、daylight、artifact、pdf、images、tables、pv_excel、cad、chart、workflow、delivery 或 all。view 可选 attention、active、candidate 或 all。drawing 需指定模块，按副本路径及可用摘要筛选。related 查来源和派生成果。candidate 需另经 native_delivery 预览核实。"""
         import native_history as history
         return history.search(module,drawing,kind,view,limit,offset,related)
 
@@ -40,6 +40,20 @@ def register(server):
         """原生参数键、可用菜单与预期产物。按现场实际菜单挑选命令。"""
         import native_params
         return dict(h.profile(module), automation=native_params.capabilities(module))
+
+    @server.tool()
+    @explain
+    def native_dxf_compat(job_id:str,execute:bool=False,expected_sha256:str="")->dict:
+        """指定已完成的 GBSDXF 任务号。用同一就绪会话另存 AC1024，原图保持打开。同意生成兼容副本后传预览的 source_sha256 给 expected_sha256。只支持已验证的 AC1027。"""
+        import native_dxf
+        return native_dxf.submit(job_id,execute,expected_sha256)
+
+    @server.tool()
+    @explain
+    def native_dxf_status(run:str)->dict:
+        """复核 AC1024 兼容副本及中望回执，不派发新命令。核对表项、对象、实体段和块段，保留版本差别。"""
+        import native_dxf
+        return native_dxf.status(run)
 
     @server.tool()
     def native_run(module:str,drawing:str,commands:list[str],scenario:str,parameters:dict[str,str],
@@ -97,6 +111,35 @@ def register(server):
 
     @server.tool()
     @explain
+    def project_wind(model:str,wind_from:str="W",speed_m_s:float=4,preset:str="screen",iteration_cap:int=1800,
+                     section_y_m:float=0,execute:bool=False,expected_sha256:str="")->dict:
+        """工程风场。预检 models 下 GBSLink.wind/1、网格和测点。传预览的 input_sha256 给 expected_sha256 并 execute=true 启动。来流 W/E/N/S，网格 screen/refine/detail，统一不透风挡片对照。VENT 随附求解器独立运行，无 CAD 报告。"""
+        from wind_prism_job import submit
+        return submit(model,wind_from,speed_m_s,preset,iteration_cap,section_y_m,execute,expected_sha256)
+
+    @server.tool()
+    @explain
+    def project_wind_status(job_id:str)->dict:
+        """读工程风场进度和迭代步。完工后核对原始文件、网格与回执。diagnostic 表示有工况未通过收敛或流量检查。"""
+        from wind_prism_job import status
+        return status(job_id)
+
+    @server.tool()
+    @explain
+    def project_wind_resume(job_id:str,execute:bool=False,expected_sha256:str="")->dict:
+        """仅续算已退出或报错的工程风场。复查已完成的方案、网格、原始场与求解器后新建任务，重算中断的方案。"""
+        from wind_prism_job import resume
+        return resume(job_id,execute,expected_sha256)
+
+    @server.tool()
+    @explain
+    def project_wind_board(job_id:str,compare_with:str="")->dict:
+        """工程风场独立复算出图。逐场重读，输出平面、剖面、分区、残差和 CSV。可传另一精度档任务复核网格敏感性。未通过的任务仅导出诊断。"""
+        from wind_prism_review import board
+        return board(job_id,compare_with)
+
+    @server.tool()
+    @explain
     def project_daylight(model:str,latitude:float=36,target_pct:float=2,preset:str="study",
                          execute:bool=False,expected_sha256:str="")->dict:
         """预检 models 下 GBSLink.daylight/1 工程 JSON。确认后传预览摘要及 execute=true。DALI 附带 Radiance 独立试算阴天室内采光和可选室外直晒。精度 preview、study、fine、deep 或 audit。无 CAD 或规范结论。"""
@@ -112,10 +155,10 @@ def register(server):
 
     @server.tool()
     @explain
-    def project_daylight_resume(job_id:str,execute:bool=False)->dict:
+    def project_daylight_resume(job_id:str,execute:bool=False,expected_sha256:str="")->dict:
         """仅对已中断的独立工程采光试算预检或新建任务。复核原始模型、求解器和完整方案摘要，重算未完成方案。"""
         from light_study import resume
-        return resume(job_id,execute)
+        return resume(job_id,execute,expected_sha256)
 
     @server.tool()
     @explain
@@ -229,10 +272,11 @@ def register(server):
     @server.tool()
     @explain
     def native_prepare(module:str,drawing:str,execute:bool=False,ignore_missing_shx:bool=False,
-                       after_report:str="",after_artifact:str="")->dict:
-        """在空白会话打开目标副本，或用同模块已结束的 after_report 报告号或 after_artifact 命令扫描号加开新标签。上图须仍在同宿主活跃且空闲，新图须异名、不同目录，保留旧标签。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
+                       after_report:str="",after_artifact:str="",activate_existing:bool=False,
+                       expected_sha256:str="")->dict:
+        """activate_existing=true 只从未改动的空白图切回唯一已打开的指定副本，执行时用 expected_sha256 回传 drawing_sha256。默认在空白会话打开目标副本，或用同模块已结束的 after_report 报告号或 after_artifact 命令扫描号加开新标签。上图须仍在同宿主活跃且空闲，新图须异名、不同目录，保留旧标签。ignore_missing_shx 只对本次打开跳过缺失字体，可能丢失文字或符号。"""
         import native_params
-        return native_params.prepare(module,drawing,execute,ignore_missing_shx,after_report,after_artifact)
+        return native_params.prepare(module,drawing,execute,ignore_missing_shx,after_report,after_artifact,activate_existing,expected_sha256)
 
     @server.tool()
     def native_artifact_scan(module:str,drawing:str,kinds:str="all",command:str="",execute:bool=False,timeout_s:int=300)->dict:
@@ -334,10 +378,32 @@ def register(server):
 
     @server.tool()
     @explain
+    def native_pv_excel(run:str,origin_run:str="",execute:bool=False,expected_plan_sha256:str="",
+                        include_native_data:bool=False)->dict:
+        """从原生 BPV Word 任务绑定新建的六表 XLS 工作簿，核对原始文件、12 个月、25 年及两组电价，另存副本和图表。恢复过经济导出时 origin_run 填原精算号。默认不打包原始数据，显式选择可一并收取两份 XML、CSV 与四张原图。先预览，再传 plan_sha256。"""
+        from pv_excel_export import bounded
+        return bounded(run,origin_run,execute,expected_plan_sha256,include_native_data)
+
+    @server.tool()
+    @explain
+    def native_pv_resume(run:str,execute:bool=False,expected_plan_sha256:str="")->dict:
+        """BPV 精算中断后，仅对原经济窗口补请求一次导出。须核对原图、参数及预览 plan_sha256。保留旧回执，不再计算，不确认 Excel 或报告。"""
+        from pv_resume import resume
+        return resume(run,execute,expected_plan_sha256)
+
+    @server.tool()
+    @explain
     def native_pv_yield(drawing:str,report_run:str="",export_csv:bool=False,export_board:bool=False)->dict:
         """核对 BPV 逐时发电、月总量和衰减。传 report_run 可与已核验 Word 的容量、月表和两张逐年表交叉检查。export_csv 可另存逐时、逐月及已对照的明细表。无需重新计算。"""
         import native_pv
         return native_pv.yield_summary(drawing,report_run,export_csv,export_board)
+
+    @server.tool()
+    @explain
+    def native_report_release(runs:list[str],execute:bool=False,expected_plan_sha256:str="")->dict:
+        """可选整理 1 至 8 份已确认导出的 DOCX。只关闭本次计算期间新开的 WPS 独占、后台且已保存的原件。先预览选中和跳过的编号，执行需回传 plan_sha256。保留未保存的文稿、表格和应用程序。"""
+        from report_release import request
+        return request(runs,execute,expected_plan_sha256)
 
     @server.tool()
     @explain

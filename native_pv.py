@@ -95,7 +95,7 @@ def economics_settings(info):
     return dict(values, method="快速估算", repayment=field(info, 1901, "ComboBox", "等额本息"))
 
 
-def business_action(record, action):
+def business_action(record, action, *, expected_settings=None):
     """One fixed action with a second check of the bound dialog; never changes an economic input."""
     import win32gui as g
     from native_params import WM_COMMAND, read_text
@@ -113,6 +113,8 @@ def business_action(record, action):
         settings, ident, label = generation_settings(info, record["weather_site"])
     else:
         raise ValueError("光伏操作超出范围")
+    if expected_settings is not None and settings != expected_settings:
+        raise ValueError("原生经济参数已变化")
     c = g.GetDlgItem(w, ident)
     if not c or g.GetClassName(c) != "Button" or read_text(c).strip() != label or layout(record) != result:
         raise ValueError("光伏控件已变化，未执行")
@@ -633,7 +635,7 @@ def verify_pictures(dwg, since):
     images = []
     for name in PICTURES:
         file = directory / name
-        if not file.is_file() or file.stat().st_mtime < since - 2 or not file.stat().st_size:
+        if file.resolve() != file or not file.is_file() or file.stat().st_mtime < since - 2 or not file.stat().st_size:
             return []
         try:
             item = validate_file(file, "BPV")
@@ -641,6 +643,24 @@ def verify_pictures(dwg, since):
             return []
         images.append({k: item[k] for k in ("name", "bytes", "sha256", "width", "height")})
     return images
+
+
+def export_ready(control, expected, images, previous):
+    """The final PNG may become readable while the calculation still owns the CAD thread."""
+    if len(images) != len(PICTURES) or images != previous:
+        return False
+    result = layout(control)
+    if result is None:
+        return False
+    if economics_settings(result[1]) != expected:
+        raise ValueError("原生经济参数已变化")
+    return True
+
+
+def request_economics(out, control, expected):
+    """One request across every client. Never retry a possibly posted business action."""
+    (out / "pv_export.once").touch(exist_ok=False)
+    business_action(control, "excel", expected_settings=expected)
 
 
 def calculate(out, r, save):
@@ -654,7 +674,7 @@ def calculate(out, r, save):
         save()
 
     for command in (PV, ECON):
-        r.update(pv_phase=command, state="working")
+        r.update(pv_phase=command, state="working", pv_export_guard=True)
         mark("整图光伏发电" if command == PV else "经济效益分析 / 沿用快速估算参数")
         control = phase_record(r, command)
         start = time.time()
@@ -678,6 +698,7 @@ def calculate(out, r, save):
                 request("pv_select")
             deadline = time.monotonic() + (3300 if command == PV else 180)
             acted = exported = False
+            previous = []
             while time.monotonic() < deadline:
                 time.sleep(0.7)
                 tasks.same_host(host, "BPV")
@@ -699,13 +720,14 @@ def calculate(out, r, save):
                     mark("遮挡物选取已确认 / 等待逐时文件")
                 if command == ECON and acted and not exported:
                     images = verify_pictures(path, start)
-                    if images:
-                        if economics_settings(layout(control)[1]) != r["economic_settings"]:
-                            raise ValueError("原生经济参数已变化")
-                        business_action(control, "excel")
+                    if export_ready(control, r["economic_settings"], images, previous):
+                        if read_results(path)[0]["sources"] != r.get("pv_sources"):
+                            raise ValueError("经济分析期间逐时文件发生变化")
+                        request_economics(out, control, r["economic_settings"])
                         exported = True
                         r["pv_pictures"] = images
                         mark("原生图已核对 / 请求导出经济分析。未确认 Excel 文件")
+                    previous = images
                 if all(p.poll() == 0 for p in workers):
                     if not acted or (command == ECON and not exported):
                         if time.time() - start > 15:

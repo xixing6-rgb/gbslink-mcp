@@ -1,8 +1,10 @@
-GBSLink 0.17.0  |  斯维尔 2025 本地 MCP 连接器  |  非官方测试版
+GBSLink 0.18.0  |  斯维尔 2025 本地 MCP 连接器  |  非官方测试版
 
 适合需要用 AI 客户端查看本机模块、复制示例、测试 CAD 插件和运行小型算例的同学。
 不包含斯维尔软件、账号、授权、厂商安装包或参赛图纸。请每人使用自己的电脑和合法授权。
-已适配 13 个模块的 14 个参数窗口，累计核验 11 个模块的 Word 和 BECH 逐时 Excel。
+已适配 13 个模块的 14 个参数窗口，累计核验 11 个模块的 Word 、BECH 逐时 Excel 和 BPV 六表 XLS。
+光伏六表、兼容 DXF、独立风场和 WPS 窗口整理见 docs/verification-0.18.md。
+长任务保持客户端连接。可用 examples/keep_session.py 预览和执行工程风场、采光或续算。
 VENT 队列若显示已完成但网格为零，请先看 docs/verification-0.16.md。复跑只使用本机程序和已核对的输入副本。
 各模块的计算与导出深度不同。报告命令和验证范围请查 docs/report-routes.md。
 工作副本、住宅联合计算、海绵专篇与独立采光请查 docs/verification-0.17.md。
@@ -33,7 +35,7 @@ CEEB 公建报告书使用 LJ_TPBG，住宅从 LJ_TPJS 计算窗口选报告。�
 
 可选测试
 
-03-check.cmd     随时复查生成的配置和 62 个 MCP 工具，无需打开中望。
+03-check.cmd     随时复查生成的配置和 71 个 MCP 工具，无需打开中望。
 05-doctor.cmd    检查安装、依赖、插件和模块状态，生成本地 diagnostics.local.json。
 02-solvers.cmd   为模型检查和独立算例安装额外依赖。原生报告、CSV 和日照标注制图只需 01。
 04-demo.cmd      安装额外依赖后，运行本机有对应求解器的通风和采光小院测试。

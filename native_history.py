@@ -14,7 +14,7 @@ import handoff as h
 from native_tasks import worker_state
 
 _LAYOUT = {
-    "jobs": {"state.json":"daylight"},
+    "jobs": {"state.json":"daylight","wind.json":"project_wind"},
     "studies": {
         "report.json": "report",
         "parameters.json": "parameters",
@@ -30,6 +30,9 @@ _LAYOUT = {
         "result.json": "chart",
         "delivery.json": "delivery",
         "daylight.json": "chart",
+        "prism.json": "chart",
+        "dxf.json": "dxf",
+        "bpv_excel.json": "pv_excel",
     },
 }
 _KINDS = {"all", "cad"} | {kind for mapping in _LAYOUT.values() for kind in mapping.values()}
@@ -92,6 +95,8 @@ _STATES = (
         "timeout_unconfirmed",
         "busy",
         "worker_interrupted",
+        "solver_unconfirmed",
+        "diagnostic",
         "failed",
         "missing",
         "expired",
@@ -131,6 +136,8 @@ _STATES = (
 )
 _LOOKUP = {
     "daylight": ("project_daylight_status","job_id"),
+    "project_wind": ("project_wind_status","job_id"),
+    "dxf": ("native_dxf_status","run"),
     "wind_batch": ("native_wind_batch_status", "run"),
     "report": ("native_report_status", "run"),
     "artifact": ("native_artifact_status", "run"),
@@ -217,6 +224,11 @@ def _state_cad(reader, path, rec):
 
 
 def _chart(rec, path):
+    if path.name=="prism.json":
+        _guard(rec.get("module")=="VENT" and rec["mode"]=="offline_project_wind"
+               and rec["native_verified"] is False and type(rec["accepted"]) is bool
+               and rec["state"]=="rendered" and 1 <= len(rec["sources"]) <= 2)
+        return "VENT","project_wind_board",rec["sources"][0]["job"]
     if path.name=="daylight.json":
         _guard(rec.get("module")=="DALI" and rec["mode"]=="offline_daylight" and rec["native_verified"] is False
                and rec["state"]=="rendered" and 1 <= len(rec["sources"]) <= 2)
@@ -241,6 +253,10 @@ def _chart(rec, path):
 
 
 def _candidate(kind, rec, state, subtype):
+    if kind == "pv_excel":
+        return state == "exported" and rec.get("export_verified") is True
+    if kind=="dxf":
+        return state=="reopened_match" and rec.get("export_verified") is True and rec.get("cad_reopened") is True
     if kind in ("report", "pdf"):
         return rec.get("export_verified") is True and (
             state == "exported" or (state == "rechecked" and kind == "pdf")
@@ -254,7 +270,7 @@ def _candidate(kind, rec, state, subtype):
     if kind == "cad":
         return subtype in b.CAD_EXPORTS and state == "command_ended"
     if kind == "chart":
-        if subtype == "daylight_board":
+        if subtype in ("daylight_board","project_wind_board"):
             return state=="rendered" and bool(rec.get("files"))
         if subtype == "wind" and rec.get("complete") is not True:
             return False
@@ -267,6 +283,8 @@ def _incomplete(kind, subtype, rec, path):
         if rec.get("report", {}).get("carbon_totals", {}).get("review_reference"):
             return "carbon_reference_not_positive"
     if kind == "chart":
+        if subtype=="project_wind_board":
+            return "" if "wind_audit.csv" in rec["files"] else "wind_audit_missing"
         if subtype=="daylight_board":
             return "" if "light_sensors.csv" in rec["files"] else "light_sensors_missing"
         if Path(rec.get("summary", "")) != path:
@@ -295,7 +313,18 @@ def _load(reader, rid, kind, path):
     if kind in ("report", "parameters", "artifact", "pdf", "delivery", "workflow"):
         legacy = kind == "parameters" and "run" not in rec and Path(rec.get("record", "")) == path
         _guard(legacy or rec.get("run") == rid)
-    if kind == "daylight":
+    if kind=="dxf":
+        _guard(rec["run"]==rid and rec["kind"]=="dxf_compat" and rec["to_version"]=="AC1024")
+        if state == "dispatching" and time.time() - rec.get("epoch", stamp / 1e9) > 90:
+            state = "unconfirmed"
+        source=rec["job_id"]
+        subtype="dxf_compat"
+    elif kind == "project_wind":
+        from wind_prism_job import status as wind_status
+        _guard(m=="VENT" and rec.get("job")==rid and rec.get("native_verified") is False)
+        state=wind_status(rid,verify=False)["state"]
+        subtype="offline_project_wind"
+    elif kind == "daylight":
         from light_study import ROLE,status
         if rec.get("kind")!=ROLE:
             return None
@@ -339,6 +368,11 @@ def _load(reader, rid, kind, path):
             state = "recorded" if rec.get("complete", True) is True else "incomplete"
         if subtype == "sun_labels" and not rec.get("outputs"):
             state = "incomplete"
+    elif kind == "pv_excel":
+        _guard(m == "BPV" and rec["export_id"] == rid and rec["format"] == "GBSLink.bpv-xls/1")
+        _guard(_HASH.fullmatch(rec["sha256"]) and rec["report_run"])
+        source = rec["report_run"]
+        subtype = "bpv_xls"
     elif kind == "images":
         _guard(rec["export_id"] == rid)
         source = rec["source_run"]
@@ -387,13 +421,15 @@ def _load(reader, rid, kind, path):
     }
     if source:
         row["source_id"] = source
-    if subtype in ("daylight_board","offline_daylight"):
+    if subtype in ("daylight_board","offline_daylight","project_wind_board","offline_project_wind"):
         row["native_verified"]=False
-        if subtype=="daylight_board" and len(rec["sources"])==2:
+        if subtype=="project_wind_board":
+            row["accepted"]=rec["accepted"]
+        if subtype in ("daylight_board","project_wind_board") and len(rec["sources"])==2:
             other=rec["sources"][1]["job"]
             _guard(_ID.fullmatch(other) and other not in (source,rid))
             row["comparison_id"]=other
-        if subtype=="offline_daylight" and rec.get("parent_job"):
+        if subtype in ("offline_daylight","offline_project_wind") and rec.get("parent_job"):
             _guard(_ID.fullmatch(rec["parent_job"]) and rec["parent_job"]!=rid)
             row["resumed_from"]=rec["parent_job"]
     if issue:
@@ -430,14 +466,23 @@ def _binding(index, rid, visited=()):
             "tables": {"report", "pdf"},
             "pdf": {"report"},
             "wind_batch": {"parameters"},
-            "chart": {"parameters"} if row["subtype"] == "wind" else ({"daylight"} if row["subtype"]=="daylight_board" else {"report"}),
+            "dxf":{"cad"},
+            "pv_excel":{"report"},
+            "chart": {"parameters"} if row["subtype"] == "wind" else {"daylight_board":{"daylight"},"project_wind_board":{"project_wind"}}.get(row["subtype"],{"report"}),
         }
         _guard(parent["module"] == row["module"] and parent["kind"] in allowed[row["kind"]])
+        if row["subtype"]=="project_wind_board":
+            _guard(parent["state"]==("done" if row["accepted"] else "diagnostic"))
+            if row.get("comparison_id"):
+                check=index[row["comparison_id"]][0]
+                _guard(row["accepted"] and check["kind"]=="project_wind" and check["state"]=="done")
         if row["subtype"]=="daylight_board":
             _guard(parent["state"]=="done")
             if row.get("comparison_id"):
                 check=index[row["comparison_id"]][0]
                 _guard(check["kind"]=="daylight" and check["state"]=="done")
+        if row["kind"]=="dxf":
+            _guard(parent["subtype"]=="GBSDXF" and parent["state"]=="command_ended")
         if row["kind"] == "wind_batch":
             _guard(parent["subtype"] == "submit" and parent["state"] == "inputs_verified")
         path, digest = _binding(index, source, visited + (rid,))

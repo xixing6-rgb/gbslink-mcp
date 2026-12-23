@@ -630,7 +630,10 @@ class Collector:
             self.add(p, entry["sha256"], chart_label(p), folder, chart=True)
 
     def collect(self, run):
+        from pv_excel_export import collect as collect_pv_excel
         from light_review import collect as collect_daylight
+        from wind_prism_review import collect as collect_wind
+        from native_dxf import collect as collect_dxf
         from report_images import collect_images
         from report_tables import collect_tables
 
@@ -639,6 +642,9 @@ class Collector:
         exports = b.BASE / "exports" / run
         records = [
             (exports / "daylight.json", lambda rid, file: collect_daylight(self, rid, file)),
+            (exports / "prism.json", lambda rid, file: collect_wind(self, rid, file)),
+            (exports / "dxf.json", lambda rid, file: collect_dxf(self, rid, file)),
+            (exports / "bpv_excel.json",lambda rid,file:collect_pv_excel(self,rid,file)),
             (studies / "report.json", self.report),
             (studies / "artifacts.json", self.changed),
             (exports / "pdf.json", self.pdf),

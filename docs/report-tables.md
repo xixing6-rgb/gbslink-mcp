@@ -1,6 +1,6 @@
 # 导出并复核斯维尔 Word 报告中的表格
 
-GBSLink 0.17.0 · Windows x64 · 2026-12-23
+GBSLink 0.18.0 · Windows x64 · 2026-12-23
 
 `native_report_tables` 可用于把原生文稿中的月表、年度表和指标表整理成 CSV。准备展板时，先确认工程、工况、单位和统计范围，再从明细选取要画的列。表格可能含封面、目录和项目基本信息，表号按文稿正文中的出现顺序计数，从 1 开始，可能与图题编号不同。
 
@@ -8,7 +8,7 @@ GBSLink 0.17.0 · Windows x64 · 2026-12-23
 
 - 用 `native_report` 已核验的 DOCX 任务 `run`，或 `native_pdf_export` 的 WPS 转换 `run`。后者读取对应的源 Word，来源保留为原生报告任务或已保存文稿。
 - 找不到编号时，先通过 [native_history](history.md) 查 `kind="report"` 或 `kind="pdf"`。只接受本机任务。原图、原文稿和有关回执应保持可复核状态。
-- 提取过程离线读取 DOCX，无须再启动中望和 Office。导出的 CSV 是文稿派生成果。BECH 原生逐时 Excel 需另走 `native_report` 的 Excel 路线。
+- 提取过程离线读取 DOCX，无须再启动中望和 Office。导出的 CSV 是文稿派生成果。BECH 原生逐时 Excel 需另走 `native_report` 的 Excel 路线。BPV 原生工作簿请看[六表 XLS](verification-0.18.md)。
 
 ## 先预览，再导出
 

@@ -82,9 +82,10 @@ def read_checkpoints(folder, info):
     return records
 
 
-def resume(job_id, execute=False):
+def resume(job_id, execute=False, expected_sha256=""):
     ensure(type(execute) is bool, "execute 只能为布尔值")
     info = status(job_id, verify=False)
+    ensure(expected_sha256 == "" or expected_sha256 == info["input_sha256"], "模型摘要与预览不一致")
     ensure(
         info["state"] in ("worker_interrupted", "worker_unconfirmed", "error"),
         "仅可续算已退出或明确出错的独立任务",
@@ -372,6 +373,9 @@ def review(folder, info):
 
 def status(job, verify=True):
     folder, info = read_state(job)
+    variants = info.get("plan", {}).get("variant_triangles")
+    if type(info.get("completed")) is int and isinstance(variants, dict):
+        info["remaining"] = len(variants) - info["completed"]
     age = time.time() - info.get("updated", info["epoch"])
     if info["state"] == "queued" and age > 60:
         info["state"] = "worker_unconfirmed"

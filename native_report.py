@@ -41,6 +41,14 @@ def verify(file, module, settings=None):
         raise ValueError("文件不存在、为空或过大")
     if module not in MARKERS:
         raise ValueError("报告模块不明确")
+    if module == "BPV" and file.suffix.lower() == ".xls":
+        import pv_excel
+
+        stamp = h.digest(file)
+        summary = pv_excel.verify(file)
+        if h.digest(file) != stamp:
+            raise ValueError("工作簿在核对时发生变化")
+        return dict(path=str(file), sha256=stamp, bytes=file.stat().st_size, **summary)
     if module == "BECH" and file.suffix.lower() in (".xls", ".xlsx"):
         summary = excel.verify(file)
         return dict(path=str(file), sha256=h.digest(file), bytes=file.stat().st_size, **summary)
@@ -624,7 +632,13 @@ def _run_bound(out, r):
                         if form(m, path) == (window, HOURLY) and gui.GetAncestor(window, 3) == host["hwnd"]:
                             gui.PostMessage(window, 16, 0, 0)
                             r["browser_close_requested"] = True
+                    if m == "BPV" and r["calculate"] and r.get("pv_export_guard"):
+                        r["pv_excel_requested"] = True
                     progress.mark(r, "exported", save)
+                    if r.get("pv_excel_requested"):
+                        import pv_excel_export
+
+                        pv_excel_export.automatic(out, r["run"])
                     return
                 if now - ended > 90:
                     break
@@ -653,6 +667,12 @@ def read(run):
 def status(run, inspect_files=False):
     """Describe the original job. A late or unrelated document never upgrades its receipt."""
     rec = read(run)
+    if rec.get("module") == "BPV" and rec.get("export_verified") and rec.get("pv_excel_requested"):
+        import pv_excel_export
+
+        rec["pv_excel"] = pv_excel_export.linked(rec)
+        if rec["pv_excel"]["state"] == "working":
+            rec.update(state="working", report_phase="checking")
     if rec.get("module") == "SPON" and rec.get("export_verified"):
         import sponge_data
         try:

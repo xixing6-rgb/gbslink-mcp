@@ -170,6 +170,9 @@ def receipt_valid(parts,meta):
 def status(jid):
  valid(jid)
  folder=JOBS/jid
+ if (folder/'wind.json').exists():
+  from wind_prism_job import status as wind_status
+  return wind_status(jid)
  if (folder/'state.json').exists():
   a=read(folder/'state.json')
   if a.get('kind')=='offscreen_daylight_v1':

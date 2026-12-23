@@ -1,26 +1,26 @@
-# GBSLink 0.17.0
+# GBSLink 0.18.0
 
 让 MCP 客户端在本机调用斯维尔绿建系列 2025 和随附的 ZWCAD OEM 2021。非官方开源项目，MIT 许可，面向 Windows x64 简体中文版。其他 CAD 宿主、产品年份及操作系统尚未实测。
 
-[首次安装](先读我.txt) · [找回任务与排障](docs/history.md) · [报告实测表](docs/report-routes.md) · [住宅、海绵与采光](docs/verification-0.17.md) · [通风复跑与中断恢复](docs/verification-0.16.md) · [日照报告与遮挡图](docs/verification-0.15.md) · [室外噪声精算](docs/verification-0.14.md) · [碳排放联合计算](docs/verification-0.13.md) · [光伏与原图](docs/verification-0.10.md) · [报告表格](docs/report-tables.md) · [离线交付](docs/delivery.md) · [更新日志](CHANGELOG.md) · [62 个工具](#62-个工具) · [竞赛图表](#竞赛图表)
+[首次安装](先读我.txt) · [光伏六表、CAD 与风场](docs/verification-0.18.md) · [找回任务与排障](docs/history.md) · [报告实测表](docs/report-routes.md) · [住宅、海绵与采光](docs/verification-0.17.md) · [通风复跑与中断恢复](docs/verification-0.16.md) · [日照报告与遮挡图](docs/verification-0.15.md) · [室外噪声精算](docs/verification-0.14.md) · [碳排放联合计算](docs/verification-0.13.md) · [光伏与原图](docs/verification-0.10.md) · [报告表格](docs/report-tables.md) · [离线交付](docs/delivery.md) · [更新日志](CHANGELOG.md) · [71 个工具](#71-个工具) · [竞赛图表](#竞赛图表)
 
 ## 目前能做到哪一步
 
 | 环节 | 本机验收结果 |
 | --- | --- |
 | 模块与窗口 | 本机发现 13 个模块、72 条白名单菜单命令。提供 14 个原生参数窗口适配。各模块可写字段和实测深度不同 |
-| 原生文稿 | 累计核验 11 个模块的 Word。6 个有本机原生报告任务，5 个用已有报告核验。BECH 另实测导出 8,760 条逐时记录的原生 Excel |
+| 原生文稿 | 累计核验 11 个模块的 Word。6 个有本机原生报告任务，5 个用已有报告核验。原生 Excel 已核验 BECH 的 8,760 条逐时记录和 BPV 的六表 XLS |
 | 文稿与原图 | 首组 11 份样例 Word 经 WPS 转换共 245 页。首批 8 份提取 136 张正文原图，CEEB 另提取 7 张，SEDU 提取 15 张位图并核对 3 张原始 WMF，SUN 提取两张软件附件 |
 | 报告表格 | 从 11 份 Word 提取 264 张表，逐格核对 22,265 个原始单元格。支持逐表 CSV、带合并坐标的明细和离线展开阅读 |
-| 通风 | 实测 VENT 原生输入与随附求解器。按季复跑、找回中断任务，核对网格和收敛，绘制风速、运动压力与同网格风速变化图。原生报告待验 |
+| 通风 | 实测 VENT 原生输入与随附求解器。按季复跑、找回中断任务，核对网格和收敛，绘制风速、运动压力与同网格风速变化图。新增工程模型独立风场试算与续算。原生报告待验 |
 | 日照 | 两次从 SUN 图内已有三张原表自动导出 Word。逐栋核对 1,080 户、55 条遮挡关系，标出比例疑点与未填项。时数和遮挡关系可重绘 |
 | 声环境 | 两份 SEDU 高架桥样图副本独立精算，分别保存昼夜原生彩图和 Word。按 2,327 个计算点复核沿线、立面、场地与剖面。支持独立导出三张复核图和逐点 CSV |
 | 碳排放 | CEEB 公建快速样例已独立复算两次，核对设计与参照。住宅样例已跑通单套数据的全生命周期计算与 Word，另分步验证可再生能源与能耗报告 |
 | 海绵城市 | SPON 自动识别工程概况的六个缺项，三份测试副本补填并回读。海口样例导出专篇，复核分区、设施、指标与表间差异 |
 | 工程采光 | 用 DALI 随附的 Radiance 单独计算三角网格。可比较屋盖、开孔和材料对室内采光与室外直晒的影响，按测点查看结果和采样敏感性。DALI 原生报告仍待验证 |
-| 光伏 | 北京样例一次发起精算、经济分析和 Word 输出。复核 8,760 行、12 个月与两张逐年表的 25 年发电量，保留低收益警告 |
+| 光伏 | 北京样例一次发起精算、经济分析、Word 输出与六表 XLS 另存。复核 8,760 行、12 个月与两张逐年表的 25 年发电量，保留低收益警告 |
 | 数据与图表 | 已按样例重绘日照分档、全年冷热负荷、逐时光伏发电、通风残差、风速与运动压力图。保留单位、来源摘要、统计口径和 CSV |
-| CAD | BPV 样图实测 DWG 导出并由中望重读，模型空间 485 个实体。DXF 实文件经独立读取核对，详见[验收记录](docs/verification-0.8.md) |
+| CAD | BPV 样图实测 DWG 导出并由中望重读，模型空间 485 个实体。保留原始 DXF，另由中望重读 AC1024 兼容副本。详见[验收记录](docs/verification-0.18.md) |
 | 成果交付 | 基础包有 32 份回执、205 个文件。另测公建碳排、声环境、日照、通风、海绵城市、住宅碳排与工程采光等独立包。接收方可用 `06-verify.cmd` 离线核对 |
 | 任务查询 | 按模块、工作图和关联任务找回编号。此前实测 49 条候选可分别通过归档预览，4 份信息不全的旧回执列为待复核 |
 | 部署与排障 | 01 安装、03 自检、05 诊断。原生任务按宿主和工作图核对身份，授权不足时停止，不反复拉起登录框 |
@@ -48,7 +48,7 @@ VENT 出现“已完成”但仍为 0 个网格时，用 `native_wind_runtime` �
 
 需要报告原图时，先调用 `native_report_images`，传已核验的 Word 任务号或 WPS 转换任务号。预览后可选图并绑定源文稿摘要。导出的 `export_id` 可用于下方归档。原图中可能包含标识或示意图，需按正文核对图题、单位与工况。详见[原图与光伏表格核对](docs/verification-0.10.md)。
 
-提取数据制图时，调用 `native_report_tables`。`layout="grid"` 每张表一个 CSV，`layout="cells"` 另保留合并坐标和续格文字。两者均从 Word 正文读取，原生 Excel 的实测范围仍为 BECH。若需在首页展开阅读，可在打包预览与执行时同时传 `include_table_text=true`。详见[表格提取、合并规则及实测清单](docs/report-tables.md)。
+提取数据制图时，调用 `native_report_tables`。`layout="grid"` 每张表一个 CSV，`layout="cells"` 另保留合并坐标和续格文字。两者均从 Word 正文读取，原生工作簿另有 BECH 逐时表和 [BPV 六表工作簿](docs/verification-0.18.md) 两条路径。若需在首页展开阅读，可在打包预览与执行时同时传 `include_table_text=true`。详见[表格提取、合并规则及实测清单](docs/report-tables.md)。
 
 给 MCP 客户端一组已经完成的任务号。调用 `native_delivery` 预览，核对来源和数量后将预览返回的 `plan_sha256` 填入 `expected_plan_sha256`，带上 `execute=true` 执行。可用上一轮的报告、WPS 转换、CAD 导出及图表，无须再打开中望。使用 `native_delivery_check` 核对本机归档或收到的 ZIP。接收方没有 MCP 时，可把成果 ZIP 拖到 `06-verify.cmd`，只需要 Python。
 
@@ -58,18 +58,18 @@ VENT 出现“已完成”但仍为 0 个网格时，用 `native_wind_runtime` �
 
 ### 当前短板
 
-- 13 个模块的覆盖深度不同。DALI、VENT 的原生 Word 仍缺可复查样本。仅 BECH 的逐时 Excel 已完成原生导出实测。
+- 13 个模块的覆盖深度不同。DALI、VENT 的原生 Word 仍缺可复查样本。BECH 逐时表与 BPV 六表 XLS 各有实测，其他模块的电子表格需逐一核验。
 - SUN 报告需要工作图已有三张结构匹配的统计表。已实测样例的分析标准、城市及结论缺项，使用前请核实项目和报告原文。当前流程未重新生成三表。
 - SEDU 仅实测室外噪声精算的特定样例。平面 20 米、离地 1.5 米、立面 3 米。较大住宅区试算未生成有效结果，隔声报告及其他网格未验证。
 - CEEB 公建快速计算和住宅全生命周期各有样例。住宅可再生能源、能耗只完成分段验证。当前沿用原图能耗选项，指定热水、电梯或光伏抵扣、材料清单完整性以及详细计算均需另验。
-- BPV 连续流程已用一份北京样图通过，整图选取和经济参数仍需按项目核对。SPON 空白补填实测使用接口测试值。海口报告的计算表和汇总表存在数值差异，需复核原始工程。
+- BPV 连续流程通过北京样图验证，正收益项目与其他模板仍待实测。整图选取和经济参数仍需按项目核对。SPON 空白补填实测使用接口测试值。海口报告的计算表和汇总表存在数值差异，需复核原始工程。
 - 进程、配置、图纸与插件心跳能降低误派风险。宿主忙、未知模态框、版本差异或第三方桌面工具将窗口误标为 Codex 时仍可能需要人工核对。当前未验证 13 个模块全部无人值守。
 - 成果扫描能识别 Office、PDF、CAD、图像与数据文件。文件格式、摘要和命令回执只证明对应步骤。模拟工况、收敛性、模型质量与规范符合性仍需专业复核。
 
 ### 优先路线
 
 1. 补齐剩余报告的可复算样例，逐一记录原生参数回读、计算状态、数据与报告之间的对应关系。
-2. 补测 CEEB 住宅其余两类报告从空闲到导出的连续运行、专篇插图、SPON 项目降雨资料及 DXF 中望重读，覆盖多地点与补丁版本。
+2. 补测 CEEB 住宅其余两类报告从空闲到导出的连续运行、专篇插图、SPON 项目降雨资料及其他版本 DXF 中望重读，覆盖多地点与补丁版本。
 3. 扩充原生表格和图像的单位、时间、场景一致性检查，增加跨机器安装回归。
 
 ## 原生参数窗口
@@ -122,7 +122,7 @@ VENT 出现“已完成”但仍为 0 个网格时，用 `native_wind_runtime` �
 2. 先预览 `native_run`，核对后传 execute=true。launch=true 才允许尝试启动厂商程序。客户端保持连接并轮询 `workflow_status(run)`。登录请在软件内完成。后台最多等 5 分钟，尝试匹配 OEM 路径、模块进程、COM 窗口和副本，仅在空白未编辑窗口尝试打开副本。若已绑定正确副本，直接用现有会话。连接器不会关闭已有工程、自动接受安全提示或改启动脚本。
 3. 自动 PING 成功后按清单逐条派发。只在收到上一条结束事件且同一会话恢复就绪后继续。只给空列表会做连接测试。请只串联已确认同步完成的命令，异步求解需先看到新结果再请求后续命令。parameters 是计划记录，不能证明已写入软件。缺少的实测设置须标为未核实。
 4. 原生参数窗口使用 `native_parameters`。先 `mode=read`，再用 `mode=test` 做回读和取消。正式 `apply` 或 `roundtrip` 必须把每个待改字段的现值放进 `expected`。roundtrip 会在复核后恢复原值。
-5. 原生报告用 `native_report` 预览和执行，客户端保持连接并轮询 `native_report_status`。PHES 需 `calculate=true`，ITES 可选联合计算，BECH 支持 Word 和逐时 Excel。BPV 联合计算已在单个样例验证，仍属实验功能。按本次产生的文稿、标题或逐时数据验收。用 `native_pdf_export` 将核验的 Word 转为 PDF。`native_artifact_scan` 的 `kinds` 可选 office、pdf、cad、image、data 或 all。扫描及 PDF 导出的延迟文件由 `native_artifact_collect` 复查。见[调用示例](docs/verification-0.8.md)。
+5. 原生报告用 `native_report` 预览和执行，客户端保持连接并轮询 `native_report_status`。PHES 需 `calculate=true`，ITES 可选联合计算，BECH 支持 Word 和逐时 Excel。BPV 使用 Word 路线，精算后另看状态中的 pv_excel。详见[光伏工作簿](docs/verification-0.18.md)。按本次产生的文稿、标题或逐时数据验收。用 `native_pdf_export` 将核验的 Word 转为 PDF。`native_artifact_scan` 的 `kinds` 可选 office、pdf、cad、image、data 或 all。扫描及 PDF 导出的延迟文件由 `native_artifact_collect` 复查。见[调用示例](docs/verification-0.8.md)。
 6. 每次查看 `workflow_status` 的 state、latest、history、remaining 和 note。命令迟滞时核对后台求解或选区。任务延迟和命令结束都不能证明求解成功。`workflow_stop` 停止后续派发，保留在途计算。中断、取消、超时和未知命令均不自动重试。CAD 工作流按安装目录单任务运行，期间请勿另用 cad_action 派发。
 7. 末条命令后等待同目录新文件，稳定后存入 studies/编号/reports。files_captured 表示已取到候选文件。若导出较迟，用 `native_collect` 重新扫描。CSV 用 `report_table` 先查列名，再指定列和单位，必要时传依据、比较符与同单位限值，只统计命中条数。PDF、Word、Excel 只归档，不推定其内容。图片用 `native_artifacts` 和 `native_board` 排版。计算日志和导出文件须保留，哈希只核对文件一致性。
 
@@ -180,7 +180,7 @@ VENT 出现“已完成”但仍为 0 个网格时，用 `native_wind_runtime` �
 - 如果电脑操作层拒绝操作该窗口，先使用已有的独立 ZWCAD 窗口完成一次 `NETLOAD` 与绑定。常规命令经插件通信。参数工具另用 CAD COM、进程和控件校验，不依赖鼠标点击。
 - 如果 `NETLOAD` 弹出文件选择框并一直等待，先按 `Esc` 取消当前命令，确认没有另一个模态窗口遮挡，再重新执行。不要关闭或放宽系统安全设置来绕过加载限制。
 
-## 62 个工具
+## 71 个工具
 
 | 工具 | 用法 |
 | --- | --- |
@@ -206,6 +206,11 @@ VENT 出现“已完成”但仍为 0 个网格时，用 `native_wind_runtime` �
 | native_report_images | 从已核验 Word 正文按首次引用顺序提取 PNG、JPEG、BMP 原始文件，支持预览、尺寸和序号筛选 |
 | native_report_tables | 从已核验 Word 按正文表号提取单元格明细或逐表 CSV，支持选表、有限行预览和源文件摘要核对 |
 | native_annual_load | 复核 BECH 全年逐时表，输出月表、逐时数据和冷热负荷图 |
+| native_pv_excel | 绑定光伏精算的原生六表 XLS，核对收益和发电量，另存原件、图表及可选数据 |
+| native_pv_resume | 已核实尚未请求经济导出时补取一次，保留原回执 |
+| native_dxf_compat | 根据原 GBSDXF 任务另存 AC1024 副本并在中望重读 |
+| native_dxf_status | 按兼容导出编号复核文件和中望回执 |
+| native_report_release | 按核验过的报告号预览并整理后台独占且未修改的 WPS 文稿 |
 | native_pv_yield | 交叉核对 BPV 逐时数据、首年衰减、Word 月表和逐年表，按需输出图表和 CSV |
 | native_report_status | 查询原生报告步骤、轮询时间和文件摘要，可选统计同格式文稿，不重发命令 |
 | native_artifact_scan | 扫描或执行模块白名单命令，核验 CAD、PDF、图片和数据文件 |
@@ -226,6 +231,10 @@ VENT 出现“已完成”但仍为 0 个网格时，用 `native_wind_runtime` �
 | native_board | 按规则将 1–6 张 CAD 候选 PNG/JPEG 原图排入离线 HTML |
 | sun_native_board | 读取 SUN 区域分析的标注 CSV，绘制云图、原始分档和统计 |
 | project_sungrid | 自定义建筑与附加遮挡三角面，默认仅预览 |
+| project_wind | 预检米制工程风场模型、挡片和测点，确认摘要后正式提交 |
+| project_wind_status | 查询迭代、已完成方案数及剩余数，区分中断和未收敛 |
+| project_wind_resume | 复核原始场和输入，在新目录续算未完成方案 |
+| project_wind_board | 按案导出诊断或平面、剖面、测点与精度对照 |
 | project_daylight | 从 models 读取工程三角网格，用随附 Radiance 独立计算室内采光与可选室外直晒，默认预览 |
 | project_daylight_status | 查询进度，完成后复读模型和逐点结果 |
 | project_daylight_resume | 核对输入、求解器与已完成方案，再以新任务续算未完成部分 |

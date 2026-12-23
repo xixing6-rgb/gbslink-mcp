@@ -569,6 +569,56 @@ def open_following(module, path, after_report, expected_hash, ignore_missing_shx
     tasks.idle_document(r["host"], module, path)
 
 
+def existing_tab(module, path, digest, notices):
+    """Activate only the second, identified work copy next to an untouched Drawing1."""
+    import native_tasks as tasks
+
+    host = tasks.pin(module, path)
+    doc = _active_document(module, path)
+    app = doc.Application
+    tasks.same_host(host, module)
+    if int(app.HWND) != host["hwnd"] or h.digest(path) != digest:
+        raise ValueError("目标副本或宿主已变化，未切换标签")
+    if doc.FullName and Path(doc.FullName) == path:
+        tasks.idle_document(host, module, path)
+        notices.append("already_active")
+        return
+
+    def pair():
+        if app.Documents.Count != 2:
+            raise ValueError("仅支持空白图与目标副本共两个标签，未切换")
+        docs = [app.Documents.Item(i) for i in range(2)]
+        known = {int(d.HWND): str(d.FullName) for d in docs}
+        target = [d for d in docs if d.FullName and Path(d.FullName) == path and not d.ReadOnly]
+        if len(known) != 2 or len(target) != 1 or known.get(int(doc.HWND)) != "":
+            raise ValueError("未找到唯一可写的目标副本，未切换标签")
+        return known, target[0]
+
+    def untouched():
+        current = app.ActiveDocument
+        return (int(current.HWND) == int(doc.HWND) and not current.FullName and current.Name == "Drawing1.dwg"
+                and not current.GetVariable("DBMOD") and not current.GetVariable("CMDACTIVE")
+                and current.GetVariable("SDI") == 0
+                and str(current.GetVariable("CPROFILE")).upper() == module + "2025"
+                and cad_binding.blank_matches(host["pid"], host["hwnd"], int(current.HWND)))
+
+    before, target = pair()
+    if not untouched():
+        raise ValueError("当前标签不是空闲且未改动的初始空白图，未切换")
+    tasks.same_host(host, module)
+    if (h.digest(path) != digest or pair()[0] != before or not untouched()
+            or int(target.Application.HWND) != host["hwnd"] or Path(target.FullName) != path):
+        raise ValueError("副本或标签发生变化，未切换")
+    target.Activate()
+    active = tasks.idle_document(host, module, path)
+    if (pair()[0] != before or int(active.HWND) != int(target.HWND)
+            or h.digest(path) != digest):
+        raise ValueError("切换后未能复核目标标签，请检查窗口，未重试")
+    notices.append("activated")
+    if active.GetVariable("DBMOD"):
+        notices.append("target_modified")
+
+
 def current_name_conflict(existing, path):
     return any(Path(p).name.casefold() == path.name.casefold() for p in existing.values())
 
@@ -593,7 +643,8 @@ def prepare_interruption(profile, before, after):
     return None
 
 
-def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_report="", after_artifact=""):
+def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_report="", after_artifact="",
+            activate_existing=False, expected_sha256=""):
     import native_tasks
     import subprocess
     import sys
@@ -607,6 +658,12 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
     if after_report and after_artifact:
         raise ValueError("只能指定一个上一任务")
     prior = after_report or after_artifact
+    if type(activate_existing) is not bool or (activate_existing and (prior or ignore_missing_shx)) or (expected_sha256 and not activate_existing):
+        raise ValueError("切回已有标签不可与新开图纸、忽略字体或续接任务混用")
+    if activate_existing:
+        profile.update(open_mode="existing_tab", drawing_sha256=h.digest(path))
+        if (execute or expected_sha256) and expected_sha256 != profile["drawing_sha256"]:
+            raise ValueError("切回已有标签须传预览返回的目标图纸摘要")
     if prior:
         r, previous = prior_report(module, path, prior, artifact=bool(after_artifact))
         profile.update(open_mode="new_tab", drawing_sha256=h.digest(path))
@@ -631,6 +688,8 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
                 native_tasks.same_host(r["host"], module)
             except (ValueError, OSError):
                 return dict(**profile, state="blocked", reason="上一任务宿主已改变，未打开图纸")
+        if activate_existing and state not in ("ready", "loaded"):
+            return dict(**profile, state=state, reason="目标模块未就绪，未启动或切换图纸", dispatched=False)
         if state == "not_running":
             method = launch(module)
             return dict(**profile, state="starting", launch_method=method,
@@ -643,6 +702,7 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
             p = subprocess.run(
                 [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "prepare", module, str(path),
                  "ignore_missing_shx" if ignore_missing_shx else "require_fonts",
+                 *(["existing_tab", profile["drawing_sha256"]] if activate_existing else []),
                  *([prior, profile["drawing_sha256"]] if prior else []),
                  *(["artifact"] if after_artifact else [])],
                 cwd=b.BASE,
@@ -656,6 +716,13 @@ def prepare(module, drawing, execute=False, ignore_missing_shx=False, after_repo
                     warnings.append("本次忽略了缺失的 SHX。部分文字或符号可能不显示，出图前请补齐字体。")
                 if "previous_modified" in p.stdout.decode("utf8", "replace").splitlines():
                     warnings.append("前一张测试图被中望标记为有改动，已保留原标签页，未保存或关闭。")
+                if activate_existing:
+                    seen = p.stdout.decode("utf8", "replace").splitlines()
+                    if ("activated" in seen) == ("already_active" in seen):
+                        return dict(**profile, state="unconfirmed", reason="未确认目标标签，未重发")
+                    profile["switched"] = "activated" in seen
+                    if "target_modified" in seen:
+                        warnings.append("目标工作副本有未保存的改动，已保留。未执行保存、关闭或计算。")
                 return dict(**profile, state="ready", warnings=warnings)
             stopped=prepare_interruption(profile,check,doctor(module,str(path))["modules"][0])
             if stopped:
@@ -1024,7 +1091,13 @@ if __name__ == "__main__":
             module = b.module(sys.argv[2])
             path = h.case_path(module, sys.argv[3])
             ignore = sys.argv[4] == "ignore_missing_shx"
-            if len(sys.argv) == 7 or (len(sys.argv) == 8 and sys.argv[7] == "artifact"):
+            if len(sys.argv) == 7 and sys.argv[5] == "existing_tab":
+                import pythoncom
+                try:
+                    existing_tab(module, path, sys.argv[6], notices)
+                except pythoncom.com_error as exc:
+                    raise ValueError("无法确认标签切换，未重发。CAD COM 返回 0x%08X" % (exc.hresult & 0xffffffff)) from None
+            elif len(sys.argv) == 7 or (len(sys.argv) == 8 and sys.argv[7] == "artifact"):
                 open_following(module, path, sys.argv[5], sys.argv[6], ignore, notices, artifact=len(sys.argv) == 8)
             elif len(sys.argv) == 5:
                 attach(module, path, ignore, notices)
